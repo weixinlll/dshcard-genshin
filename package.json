@@ -1,0 +1,12 @@
+{
+  "name": "dshcard-genshin",
+  "version": "1.15.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:client": "node scripts/bundle-client.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
