@@ -398,8 +398,8 @@ function summarize(s, r) {
       const move = labels[e.source]
       const ownMove = cast && cast.actor === e.actor && cast.step === e.step && !e.source
       const moveKind = ownMove ? (cast.kind==='basic' ? (actor?.kit?.moves?.[0]?.name===cast.name?'normal':'skill') : cast.kind==='special'?'burst':cast.kind) : null
-      const windup = Boolean(ownMove && !cast.presented)
-      if (ownMove) cast = {...cast,presented:true}
+      const windup = Boolean(ownMove && !cast.presented && (e.type==='hit' || moveKind==='burst'))
+      if (windup) cast = {...cast,presented:true}
       s.exchange.push({ targetId:u.id, actorId:e.actor, hpAfter:e.hpAfter, ward:e.type === 'shield', cast:moveKind, crit:e.crit === true, target: label(u.card), side: u.side, amount: e.amount, shield: e.shieldHit || 0,
         element: elements[e.element] || '', reaction: reactions[e.reaction] || '', heal: e.type === 'heal',
         windup,actorElement:elements[actor?.element],castElement:ownMove ? cast.element : undefined,weapon:actor && (actor.side==='party'||actor.duel) ? actor.kit?.weapon : null,

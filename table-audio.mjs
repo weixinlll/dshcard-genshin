@@ -98,6 +98,27 @@ export function createTableAudio(resolveClip) {
   }
   return {
     unlock, music, combat,
+    attack(kind, element, enemy, weapon, visible) {
+      combat.act(kind,element)
+      // Some moves have no weapon windup sound. Reduced motion also skips weapon windup.
+      if ((enemy && (!weapon || weapon==='catalyst')) || !visible) combat.whoosh()
+    },
+    hit(impact) {
+      combat.hit(impact)
+      if (!impact.party || !context || !volumes.effects) return
+      // A short, centered strike stays audible over the room and BGM on small speakers.
+      const start = context.currentTime + 0.004
+      const thump = context.createOscillator(), envelope = context.createGain()
+      thump.type = 'triangle'
+      thump.frequency.setValueAtTime(impact.big ? 222 : 312,start)
+      thump.frequency.exponentialRampToValueAtTime(impact.big ? 69 : 105,start + 0.095)
+      envelope.gain.setValueAtTime(0.001,start)
+      envelope.gain.exponentialRampToValueAtTime(volumes.effects * (impact.big ? 0.0039 : 0.0029),start + 0.007)
+      envelope.gain.exponentialRampToValueAtTime(0.001,start + 0.17)
+      thump.connect(envelope).connect(context.destination)
+      thump.start(start)
+      thump.stop(start + 0.19)
+    },
     set(next) {
       volumes = next
       if(context) combat.setVolume(volumes.effects/100)

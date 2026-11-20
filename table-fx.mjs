@@ -54,10 +54,10 @@ export async function playExchange(board, events, audio, reduced, onBurst) {
     for (const event of events) {
       const unit = nodes.get(event.targetId)
       if (!current()) break
-      if (!unit) continue
       const actor = nodes.get(event.actorId), el = elements[event.element] || event.castElement || 'Physical'
       const color = EL_COLORS[el], kind = event.heal ? 'heal' : event.ward || event.shield ? 'shield' : event.reaction ? 'reaction' : 'hit'
       const fighter={id:event.actorId,side:event.actorSide,duel:event.duel,kit:{weapon:event.weapon}}
+      const damage=!event.heal && !event.ward
       if(event.windup && event.cast==='burst'){
         onBurst?.(event.actorName,event.actorElement)
         sound.charge(el)
@@ -71,11 +71,10 @@ export async function playExchange(board, events, audio, reduced, onBurst) {
         if(fx)await wait(1000*sound.lead('burstImpact'))
         if(!current())break
         weapons.burst(fighter,el,event.targetId)
-      } else if(event.windup && actor && !event.heal && !event.ward){
-        sound.act(event.cast,el)
-        if(event.weapon)await weapons.windup(fighter,event.cast,event.targetId,el)
-        else if(fx && actor!==unit){
-          sound.whoosh()
+      } else if(event.windup && damage){
+        audio.attack(event.cast,el,event.actorSide==='enemy',event.weapon,Boolean(fx && actor))
+        if(actor && event.weapon)await weapons.windup(fighter,event.cast,event.targetId,el)
+        else if(fx && actor && unit && actor!==unit){
           const a=center(actor),b=center(unit), dx=(b.x-a.x)*.55,dy=(b.y-a.y)*.55,tilt=(dx>0?1:-1)*(event.cast==='normal'?14:8)
           const duration=event.cast==='normal'?520:620
           actor.animate([{transform:'none'},{offset:.3,transform:'translate('+(-dx*.08)+'px,'+(-dy*.08)+'px) rotate('+(-tilt*.5)+'deg) scale(1.08)'},
@@ -84,8 +83,12 @@ export async function playExchange(board, events, audio, reduced, onBurst) {
           await wait(duration*.6)
         }
       }
-      if(event.cast && event.weapon && !event.heal && !event.ward && current())await weapons.strike(fighter,event.cast,[event.targetId],el,event.cast==='burst')
+      if(actor && unit && event.cast && event.weapon && damage && current())await weapons.strike(fighter,event.cast,[event.targetId],el,event.cast==='burst')
       if (!board.isConnected || active.get(board) !== dispose || document.hidden) break
+      if (damage) audio.hit({element:el,amount:event.amount,crit:event.crit,reaction:event.reactionKey,party:event.side==='party',
+        big:event.cast==='burst',pan:unit ? (center(unit).x/Math.max(1,board.clientWidth)-.5)*1.4 : 0})
+      else audio.cue(kind)
+      if (!unit) continue
       if (fx) {
         const {x,y} = center(unit)
         if (event.cast === 'burst') fx.burst(el,{origin:actor ? center(actor) : {x,y},targets:[{x,y}]})
@@ -108,8 +111,7 @@ export async function playExchange(board, events, audio, reduced, onBurst) {
         if(fx)art.animate(big ? [{transform:'scale(1.08)',filter:'brightness(2.4) saturate(.3)'},{offset:.12,transform:'translate(-10px,4px) rotate(-3deg) scale(1.04)'},{offset:.3,transform:'translate(9px,-3px) rotate(2deg)'},{offset:.5,transform:'translate(-5px,2px)'},{offset:.7,transform:'translateX(3px)'},{transform:'none'}]
           : [{transform:'none'},{offset:.15,transform:'translateX(-6px) rotate(-1.5deg)'},{offset:.35,transform:'translateX(5px) rotate(1deg)'},{offset:.55,transform:'translateX(-3px)'},{offset:.75,transform:'translateX(2px)'},{transform:'none'}],
           {duration:big?560:380,easing:big?'cubic-bezier(.2,.8,.3,1)':'ease'})
-        sound.hit({element:el,amount:event.amount,crit:event.crit,reaction:event.reactionKey,party:event.side==='party',big,pan:(center(unit).x/Math.max(1,board.clientWidth)-.5)*1.4})
-      } else audio.cue(kind)
+      }
       unit.dataset.impact = kind
       unit.querySelector('.impact')?.remove()
       const label = document.createElement('span')

@@ -2,13 +2,13 @@
 
 《提瓦特漫游》是给 [DSH Tavern](https://github.com/flizzywine/dsh-tavern) 做的简体中文同人角色卡。在星落湖和可莉打第一局牌，到猫尾酒馆挑战迪奥娜，或者从一张来历不明的蓝纸开始，和伙伴一起追查贯穿数个地区的故事。
 
-**当前版本 v1.15.0**　[下载角色卡](https://github.com/weixinlll/dshcard-genshin/releases/latest) · [安装 DSH Tavern](https://github.com/flizzywine/dsh-tavern#快速开始)
+**当前版本 v1.16.0**　[下载角色卡](https://github.com/weixinlll/dshcard-genshin/releases/latest) · [安装 DSH Tavern](https://github.com/flizzywine/dsh-tavern#快速开始)
 
-![璃月舞台上胡桃与七七同框，胡桃正在说话](docs/images/stage.webp)
+<img src="docs/images/cover.webp" width="300" alt="提瓦特漫游角色卡封面，荧与派蒙在星落湖" />
 
 ## 导入就玩
 
-1. 到 Releases 下载 `teyvat-roaming-v1.15.0.dshcard`，在 DSH Tavern 的「人物卡库」导入。卡内已打包舞台、配音、地图及旅行插件，保留导入页默认的插件启用选项。
+1. 到 Releases 下载 `teyvat-roaming-v1.16.0.dshcard`，在 DSH Tavern 的「人物卡库」导入。卡内已打包舞台、配音、地图及旅行插件，保留导入页默认的插件启用选项。
 2. 打开《提瓦特漫游》的舞台标题页。先玩牌局就选「开始蒙德序章」，跟着投骰、选技能、确认出招。序章和湖岸护送可以离线玩。想和角色自由对话就选「进入剧情」，使用酒馆里已配置的聊天模型。
 3. 想探索、组牌或做同行故事，从聊天输入区旁打开「旅行与打牌」。已有旧版时可在人物卡库原位更新，更新预览里采用随卡新版素材。桌面端出现插件重启提示时，重启后再回到原存档。
 
@@ -23,11 +23,13 @@
 | **开始蒙德序章** | 从星落湖练习一路打到猫尾酒馆。点技能先看骰子费用、目标和预计效果，再确认出招。练习后可在旅行插件自由切磋、打野战、组牌。 |
 | **旅行与打牌 → 引仙灵** | 选一条光路，翻动三座会联动的石灯。解开机关可获得能编入牌组的行动牌。离开前的灯光状态会保存。 |
 | **旅行手册 → 湖岸护送** | 记灯号、选航道、分配灯油，和安柏或凯亚合作。靠岸或搁浅都能把当局经历带回聊天。 |
-| **旅行手册 → 衣装与表情** | 对照人物立绘、表情、语音和字幕。117 名角色有中文录音。自由对话默认用系统中文朗读，人物库也可为带样本的角色选择已配置的 Fish Audio。 |
+| **旅行手册 → 衣装与表情** | 对照人物立绘、表情、语音和字幕。275 名人物均已绑定 Fish Audio，117 人默认使用本人中文录音作参考，其他角色使用匹配音色。192 名重点角色各有独立的声音库备选。剧情合成需配置 Fish Audio 服务及 API Key。人物声音页也可以手动切到设备的中文朗读。 |
 
 ## 实机画面
 
-**蒙德序章**　出手、受击和生命值变化按交锋顺序播放。画面为荧的风元素爆发，左侧出现本人录音的字幕。
+![璃月舞台上胡桃与七七同框，胡桃正在说话](docs/images/stage.webp)
+
+**蒙德序章**　出手、受击和生命值变化按交锋顺序播放。画面为荧的风元素爆发，左侧出现本人录音的字幕。敌方反击的出手声和命中声在减少动效模式也会播放。
 
 ![荧在蒙德序章打出风元素爆发，命中可莉牌面](docs/images/battle.webp)
 
@@ -47,7 +49,7 @@
 | `plugin/client.js`、`table-fx.mjs`、`table-audio.mjs` | 旅行面板与牌桌演出 |
 | `scripts/bundle-client.mjs` | 将浏览器入口打包为 DSH 可加载的 `client.js` |
 
-仓库保存插件源码。卡片、舞台页面和发布用资源随 Release 里的角色卡分发。调试插件时可从角色卡 ZIP 的 `plugins/teyvat/` 目录取得运行期的 `catalog.mjs`、`rules.mjs`、`art.mjs`、`openings.mjs` 和 `assets/`。在工作副本中保留这些数据文件，用仓库内的服务端模块覆盖同名文件。源码中的 `plugin/openings.mjs` 是开场写作输入，运行时用卡内已构建的 `openings.mjs`。
+仓库保存插件源码。卡片、舞台页面和发布用资源随 Release 里的角色卡分发。解包后可在 `assets/teyvat/credits/fish-voices.json` 查看角色对应的 Fish 音色、试听链接和已查到的中文配音名单。调试插件时可从角色卡 ZIP 的 `plugins/teyvat/` 目录取得运行期的 `catalog.mjs`、`rules.mjs`、`art.mjs`、`openings.mjs` 和 `assets/`。在工作副本中保留这些数据文件，用仓库内的服务端模块覆盖同名文件。源码中的 `plugin/openings.mjs` 是开场写作输入，运行时用卡内已构建的 `openings.mjs`。
 
 如需重新构建客户端，使用 Node.js 22 或更新版本，在仓库根目录执行以下命令。
 
