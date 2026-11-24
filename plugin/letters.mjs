@@ -16,6 +16,12 @@ const endings = {
   '叩门公册':['一本没有乘客名字的账','石门的见证人送来一叠无名存根。新账开始只记空座是否到了下一站，旅人的姓名由本人保管。'],
   '叩门私函':['只敲一次的门','回信从见证人手里递到禾禾手里。后来有人也想借这个座位，先学会了在门上轻轻敲一下，等里面的人自己开门。']
 }
+const postscripts = {
+  '张榜公册':[gate,'石门的新票根','掌柜请禾禾来验新票。印刷学徒原本想盖掉第七格，等看完公册才把印章挪开。一辆晚车停下来，有个抱着布包的人坐上了那个位置。'],
+  '张榜私函':[gate,'告示贴过的地方','茶摊旁只剩当初寻人纸的四个钉孔。一个跑堂孩子想往上贴下趟车的发车时辰，禾禾帮他扶住纸角。有人问起那封信，她笑了笑，说下次她愿意讲的时候再讲。'],
+  '叩门公册':[gate,'没有名字的新账','岚娘从车篷里取出本薄账，扉页只有日期和发车地。你们翻到第一笔留座记录，在见证人那一栏看见车行的小印，旁边空着，纸面干净。'],
+  '叩门私函':[lake,'给下一位旅人的座位','晚车将开，禾禾把压在座上的邮包抱回怀里。有人在车门上轻轻敲了一下。她先问那人冷不冷，然后侧过身，让出座位。']
+}
 const acts = {
   start: {n:0,goal:'问问那张七孔蓝纸的来历。', scene:'先让玩家处理眼前的相遇。他若追问蓝纸，才让学徒邮差禾禾出场：她想找回母亲槿姨当年那趟救急马车的第七张回执。她怕母亲会被当成虚报了一份车费。', events:{接信:'玩家实际接过回执并答应查访，记下他为何答应。'}},
   examine: {n:0,goal:'和禾禾摊开回执，找出能追查的那一角。', scene:'禾禾总用指尖挡住背面的铅笔字。等玩家检查纸孔、问她或用自己的办法辨认，才让他发现六枚回执都盖过猫尾酒馆的旧印，最后一格只压着半圈杯底。她可以交出纸，也可以自己带着走。',events:{辨印:'两人实际认出酒馆旧印，记下发现它的方法。'}},
@@ -30,17 +36,69 @@ const acts = {
 }
 const next = {接信:'examine',辨印:'keeper',认笔:'search',张榜:'publicWitness',叩门:'privateWitness',查副账:'interpret',看旧票:'interpret',识留座:'mother',听母亲:'terms',拟回信:'deliver'}
 
+const performances = {
+  start: ['禾禾','学徒邮差禾禾匆匆跑来，手里攥着另一半蓝纸。「这是我母亲的票根。六个人都签了字，第七个人却没有。我再找不到那张回执，他们就要划掉这笔车费了。」',
+    ['接过蓝纸，帮禾禾找回执','禾禾把蓝纸交给旅行者，两人约好查清第七张票根的来历。']],
+  examine: ['禾禾','六个孔里都还系着细线，最末一个干干净净。禾禾把纸侧向光，杯底留下的半圆里露出一枚猫爪形的印记。',
+    ['辨认纸背上的旧印','辨认出蓝纸上的杯底印来自猫尾酒馆。']],
+  keeper: ['陶里','陶里倒了七杯茶，伸手时又把最后一杯倒扣了。「那六个名字都是我写的。车上的人忙着扶住药箱，哪腾得出手？可谁来签第七格，我不能替人拿主意。」',
+    ['请陶里说清代签的事','陶里承认前六人由他代签，提醒旅行者第七格不能随便补名。']],
+  search: ['禾禾','禾禾已经把寻人启事写到一半了。陶里从抽屉拿出一封介绍信，摆在启事旁。「贴出去，车行掌柜一定看得到。只敲一户的门，也许能见到那天真正在场的人。」',
+    ['张榜，请车行带副账来','旅行者与禾禾张贴启事，请石门车行带副账来核对。'],
+    ['收介绍信，去石门私下叩门','旅行者收下陶里的介绍信，答应在石门亲手交付。']],
+  publicWitness: ['车行掌柜','茶摊上的客人都能看见那本副账。掌柜把第七行推到禾禾面前，那里只有两个字：留座。一个揣着票根的路人见人越来越多，转身离开了。',
+    ['抄下副账上的「留座」','在石门查到副账上的留座记号。带着旧票的路人避开了围观者。']],
+  privateWitness: ['岚娘','岚娘掩上门，从旧车篷的夹层摸出一枚票。第七号的虚线完好无损。「我只能告诉你，这张票从来没撕过。别把来过的人写到账里。」',
+    ['收下未撕的票，答应保密','岚娘出示完好的第七号车票。旅行者答应保留来客的隐私。']],
+  interpret: ['禾禾','账上的车费已经付清，座位却没人坐。禾禾把记录翻到背面：「我认得这个付款人的字。智慧宫那份抄录上也许还有她留下的话。」',
+    ['对照车费和留座，收好智慧宫抄录条','确认第七座是为临时上车的人预留的，找到智慧宫的抄录条。']],
+  mother: ['槿姨','槿姨放下修书用的小刀。「是我付的。有人要连夜离开时，最怕先解释自己为什么走。」禾禾攥着旧纸，过了一会儿才问：「那我该怎么让他们知道，你没有多报这笔车费？」',
+    ['听完母女的话，再谈怎么解释','槿姨证实自己垫付车费，希望第七格继续留给有急事的旅人。']],
+  terms: ['禾禾','禾禾写了两遍，在第二遍划掉了那条要求补填姓名的句子。槿姨把装着抄录的信封推过去：「车费有据可查，这就够了。你们再想想，要让谁看到这封信。」',
+    ['写下「车费实付，空座保留」','母女和旅行者拟好回信：车费实付、空座保留，乘客无需留下姓名。']],
+  deliver: ['禾禾','回蒙德的马车在星落湖等着。禾禾站在邮袋和自己的小邮包之间，等你决定这封信接下来要去哪里。',
+    ['交给协会公册，留下无名记录','把车费与留座的说明交给协会公册，把姓名一栏留空。'],
+    ['亲手把私函交给禾禾','把信交给禾禾本人，由她决定什么时候读、愿意给谁看。']]
+}
+
 export function letterScene(book, here) {
   const entries = book?.entries || [], last = entries.at(-1)
   const approach = entries.find(e => e.key === '张榜' || e.key === '叩门')?.key
   if (last?.key === '公册' || last?.key === '私函') {
-    const [title, legacy] = endings[approach + last.key]
-    return {chapter:chapters[4],title,legacy,entries,ended:true}
+    const route = approach + last.key
+    const [title, legacy] = endings[route]
+    const [place, name, text] = postscripts[route]
+    return {chapter:chapters[4],title,legacy,entries,ended:true,
+      postscript:{place,name,text,here:place===here}}
   }
-  const act = acts[last ? next[last.key] : 'start']
+  const id = last ? next[last.key] : 'start'
+  const act = acts[id]
   const place = act.place || book?.origin || (openings[here] ? here : lake)
-  return {...act, chapter:chapters[act.n],place,here:place===here,entries,
+  return {...act,id, chapter:chapters[act.n],place,here:place===here,entries,
     scene:(!last ? openings[place] : '') + act.scene}
+}
+
+export function letterPerformance(scene) {
+  if (!scene.here || scene.ended) return null
+  const [speaker, text, ...options] = performances[scene.id]
+  return {speaker, text, options:Object.keys(scene.events).map((id, index) => {
+    const [label, fact] = options[index]
+    return {id, label, fact}
+  })}
+}
+
+export function currentLetter(saved, narrated) {
+  if (!saved || !narrated) return saved || narrated
+  const confirmed = saved.entries
+  return narrated.origin === saved.origin && narrated.entries.length > confirmed.length &&
+    confirmed.every((entry, i) => narrated.entries[i].key === entry.key && narrated.entries[i].fact === entry.fact)
+    ? narrated : saved
+}
+
+export function letterProgress(scene) {
+  return chapters.map((label, index) => ({
+    label, status:scene.ended || index < scene.n ? 'done' : index === scene.n ? 'active' : 'locked'
+  }))
 }
 
 export function advanceLetter(book, place, key, fact, turn) {
@@ -55,7 +113,8 @@ export function letterPrompt(book, place, input, placeName, turn) {
   if (!book && (!scene.here || (!asked && turn > 1))) return ''
   if (scene.ended && !asked) return ''
   const facts = scene.entries.map(e=>'· '+e.fact).join('\n')
-  if (scene.ended) return '【已完结的旧事·'+scene.title+'】'+scene.legacy+'\n'+facts+'\n此事已有结果，遇到相关人事可写余波。'
+  if (scene.ended) return '【已完结的旧事·'+scene.title+'】'+scene.legacy+'\n'+facts+
+    (book.postscript ? '\n后来：'+scene.postscript.text : '')+'\n此事已有结果，遇到相关人事可写余波。'
   return '【可自由离开的长篇·'+letterTitle+' / '+scene.chapter+'】\n'+
     (facts?'已发生的前情（保留玩家的条件；每个人只知道自己见过或听说的部分）：\n'+facts+'\n':'')+
     (scene.here ? scene.scene : '下一条线索在'+placeName(scene.place)+'。此地只保留前情和目的地。')+

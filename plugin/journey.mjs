@@ -5,10 +5,17 @@ import * as rules from './rules.mjs'
 import { invitations, invitationView, advanceInvitation } from './invitations.mjs'
 import { outings, outingView, advanceOuting } from './outings.mjs'
 import { courts, courtView, playCourt, courtMemories, courtQuestion } from './seelie.mjs'
-import {letterScene} from './letters.mjs'
+import {letterScene,letterPerformance,letterProgress,currentLetter,advanceLetter} from './letters.mjs'
 import {pairs} from './threads.mjs'
+import {buildRivalStories,rivalCards,rivalKit,rivalStyles} from './rivals.mjs'
 
 const { people, places, labels, encounters } = db
+Object.assign(rules.CARD_DEFS,rivalCards)
+for (const {name,text,effects} of Object.values(rivalCards)) {
+  labels[name] = name
+  labels[text] = text
+  for (const effect of effects) if (effect.name) labels[effect.name] ||= effect.name
+}
 const cardArt = new Set(art)
 const START = 'expansion-starfell-lake'
 const elements = {
@@ -64,7 +71,11 @@ export function narrativeState(s,arrival) {
 }
 export const companionTrust = (s,n) => s.trust[n] ?? people[n]?.ties?.[s.party[0]] ?? 0
 export const findPlace = (name) => Object.keys(places).find((k) => places[k].label === name)
-const card = (id) => labels[rules.CARD_DEFS[id].name]
+const card = (id) => labels[rules.CARD_DEFS[id].name] || rules.CARD_DEFS[id].name
+const cardPresentation = id => {
+  const item = rules.CARD_DEFS[id]
+  return {id,label:card(id),cost:item.cost,art:cardArt.has(id),foil:item.foil,text:labels[item.text] || ''}
+}
 const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0)
 const isTwin = (n) => ['Aether', 'Lumine'].includes(n)
 const fieldFood = Object.fromEntries(
@@ -97,6 +108,83 @@ const nearby = (s) => [...s.party.slice(1), ...residents(s)]
 const hearts = (s, n, story) =>
   Math.max(0, Math.min(5, Math.round((companionTrust(s,n) + (story[n] || 0)) * 10) / 10))
 export const companions = (s) => nearby(s).map((id) => ({ id, label: label(id) }))
+const firstRivalPlace = new Map()
+for (const [place,info] of Object.entries(places)) {
+  for (const id of info.residents) if (!firstRivalPlace.has(id) || people[id]?.home===place) firstRivalPlace.set(id,place)
+}
+const rivalRoster = Object.entries(people).flatMap(([id,person])=>{
+  const place = firstRivalPlace.get(id)
+  return person.enemy || isTwin(id) || !place ? [] : [{id,person:person.label,portrait:person.portrait,place,
+    foil:person.element?.toLowerCase()}]
+})
+const rivalsById = new Map(rivalRoster.map(entry=>[entry.id,entry]))
+const rivalStories = buildRivalStories(rivalRoster)
+const foilRivals = new Set(['Diona','Klee','Hu Tao','Furina','Navia','Mavuika','Ineffa','Varka'])
+const firstWinCardSources = new Map(Object.entries(rivalStories)
+  .filter(([,story])=>rivalCards[story.reward]?.foil)
+  .map(([id,story])=>[story.reward,{person:label(id),title:story.title}]))
+let allCards
+export function cardCatalogue() {
+  return allCards ||= Object.keys(rules.CARD_DEFS).map(id=>({
+    ...cardPresentation(id),source:firstWinCardSources.get(id)
+  }))
+}
+const rivalTactic = id => rivalStyles[id] || {
+  label:elements[people[id].element] ? elements[people[id].element]+'元素' : '自由切磋',
+  hint:'用牌桌上的行动预告判断对手下一步。'
+}
+export function rivalProfile(id) {
+  return Object.hasOwn(rivalStories,id) ? people[id].profile || '' : ''
+}
+export function rivalCatalogue(s) {
+  const local = new Set(nearby(s))
+  return rivalRoster.map(entry=>{
+    const {id} = entry
+    const place = local.has(id) ? s.place : s.waiting[id] || entry.place
+    const story = rivalStories[id]
+    const storyPlace = storyDestination(s,id)
+    const available = id!==s.party[0] && friendly(s,id)
+    return {...entry,foil:foilRivals.has(id)?entry.foil:undefined,
+      place,location:placeName(place),region:places[place].region,available,tactic:rivalTactic(id).label,
+      storyTitle:story.title,storyPlace,storyLocation:placeName(storyPlace)}
+  })
+}
+export function sceneConditionOptions() {
+  return Object.entries(places).map(([id, place])=>[id,place.label]).sort((a,b)=>a[1].localeCompare(b[1],'zh-CN'))
+}
+export function normalizeSceneCondition({place, characters, trust} = {}) {
+  requireThat(!place || Object.hasOwn(places,place), '请选择旅行地图中的地点。')
+  requireThat(Array.isArray(characters) && characters.length <= 6, '最多设置六名必需人物。')
+  const ids = characters.map(name=>Object.hasOwn(people,name) ? name : Object.keys(people).find(id=>people[id].label===name))
+  requireThat(ids.every(Boolean), '有必需人物未出现在人物志中。')
+  requireThat(Number.isFinite(trust) && trust >= 0 && trust <= 5, '信赖要求须在 0 到 5 之间。')
+  return {place:place || '',characters:[...new Set(ids)],trust:Math.round(trust*10)/10}
+}
+export function sceneConditionHolds(s, story, scene, rule) {
+  if (rule.place && rule.place !== s.place) return false
+  if (!rule.trust && !rule.characters.length) return true
+  const present = new Set([s.party[0],...nearby(s)])
+  return rule.characters.every(id=>present.has(id)) &&
+    (!rule.trust || (present.has(scene.owner) && hearts(s,scene.owner,story) >= rule.trust))
+}
+export const sceneCharacterNames = ids => ids.map(label)
+
+function mapMarker(s, action) {
+  const markers = s.mapMarkers ||= []
+  const index = markers.findIndex(mark=>mark.id === action.id)
+  if (action.operation === 'delete') {
+    requireThat(index >= 0, '找不到这个锚点。')
+    markers.splice(index,1)
+    return
+  }
+  const name = typeof action.label === 'string' ? action.label.trim() : ''
+  requireThat(name.length > 0 && name.length <= 36, '锚点名称须在 1 到 36 字以内。')
+  if (action.operation === 'rename') {
+    requireThat(index >= 0, '找不到这个锚点。'); markers[index].label = name; return
+  }
+  requireThat(action.operation === 'add' && markers.length < 64 && [action.x,action.y].every(n=>Number.isFinite(n) && n>=0 && n<=1), '请在地图内放置锚点，每局最多 64 个。')
+  markers.push({id:'pin-'+s.revision,label:name,x:action.x,y:action.y})
+}
 function localLead(s,id) {
   const scenes=(encounters[s.place] || []).filter(e=>e.person===id)
   return scenes.length ? scenes[Math.max(0,(visits(s)[s.place] || 1)-1)%scenes.length].scene : ''
@@ -117,17 +205,46 @@ function note(s, line) {
   s.log.push(line)
   s.log = s.log.slice(-12)
 }
+const commissionPlacesByRegion = new Map()
+for (const [id, place] of Object.entries(places)) {
+  if (!(encounters[id]?.length || place.enemies.length)) continue
+  const group = commissionPlacesByRegion.get(place.region) || []
+  group.push([id, place.waypoint])
+  commissionPlacesByRegion.set(place.region, group)
+}
+const investigations = {
+  Mondstadt: {
+    lead:'协会收到两份互相矛盾的路报。送货人说下坡的捷径走得通，巡逻队却说风把旧路标吹歪了。',
+    tracks:['查看送货车的轮辙','轮辙在积水边断开，后来的车已经绕去高处。应在岔道提醒行人避开下坡。'],
+    signpost:['查看被风吹歪的路牌','旧路牌还能辨认，底座却松了。校正箭头后，能看出安全的绕行方向。']
+  },
+  Liyue: {
+    lead:'行商和脚夫在交接货物时走散了。协会请你查清该在哪儿重新会合。',
+    tracks:['寻找搬货人留下的脚印','脚印汇入有遮雨棚的小路。下次交货可以把会合点挪到棚下。'],
+    signpost:['核对石桩上的商路刻记','石桩背后有新刻的标记。原来的停靠点已换到可以避开货车的侧道。']
+  },
+  Sumeru: {
+    lead:'一份送给巡林员的旧路图少画了一段。有人沿错误的标记把补给送到了另一条路上。',
+    tracks:['沿补给袋留下的拖痕找路','拖痕通到树根围成的干地。雨后可以把这里设作临时补给点。'],
+    signpost:['比对树牌上的巡林记号','两块树牌的标记属于不同日期。按新记号走，才能通到在用的巡护点。']
+  }
+}
+const generalInvestigation = {
+  lead:'协会要修订给外地旅人的路图。请到现场确认，哪里适合布置新的路标。',
+  tracks:['沿途核对旅行者的足迹','大多数人沿有遮蔽的小径绕行。可以在岔路口增设一块方向牌。'],
+  signpost:['核对岔路的路标','磨损的箭头从正面已经看不清。应把新路标装到岔口前能抬头看到的位置。']
+}
+const investigation = id => investigations[places[id].region] || generalInvestigation
 function commissionOffer(s) {
   const { region, waypoint: origin } = places[s.place]
   const visited = visits(s)
   let best = null
   let bestDistance = Infinity
-  for (const [id, place] of Object.entries(places)) {
-    if (id === s.place || place.region !== region || s.commissionReports?.[id]) continue
-    if (!(encounters[id]?.length || place.enemies.length)) continue
-    const distance = Math.hypot(place.waypoint.x - origin.x, place.waypoint.y - origin.y)
+  for (const [id, waypoint] of commissionPlacesByRegion.get(region) || []) {
+    if (id === s.place || s.commissionReports?.[id]) continue
+    if (best && visited[id] && !visited[best]) continue
+    const distance = Math.hypot(waypoint.x - origin.x, waypoint.y - origin.y)
     if (best) {
-      if (visited[id] && !visited[best]) continue
       if (Boolean(visited[id]) === Boolean(visited[best]) && distance >= bestDistance) continue
     }
     best = id
@@ -141,20 +258,25 @@ function finishCommission(s, method) {
   s.commissionReports ||= {}
   s.commissionReports[id] = method
   delete s.commission
+  delete s.commissionClue
   const reward = s.commissionCard || 'sweet-madame'
   delete s.commissionCard
   s.bag[reward] = (s.bag[reward] || 0) + 1
   note(s, (method === 'patrol' ? '巡查' : '见闻') + '委托完成，获得「' + card(reward) + '」。')
 }
-export function initial(greeting) {
+export function authoredOpening(greeting) {
   const message = greeting?.trim()
-  const start = (message && starts.find((s) => s.text === message || s.legacyText === message || s.previousText === message)) || starts[0]
+  return message ? starts.find(s => s.text === message || s.legacyText === message || s.previousText === message) : undefined
+}
+export function initial(greeting) {
+  const start = authoredOpening(greeting) || starts[0]
   return {
     version: 1,
     revision: 0,
     place: start.place,
     visits: { [start.place]: 1 },
     difficulty: 'normal',
+    battleRules: 'standard',
     party: ['Lumine', start.person],
     element: 'Anemo',
     hp: {},
@@ -165,6 +287,18 @@ export function initial(greeting) {
     battle: null,
     log: [start.log]
   }
+}
+const fieldMaxHp = new Map()
+function fieldHealth(s, id) {
+  const person = people[id]
+  const element = isTwin(id) ? s.element : person.element
+  const key = id + '/' + element
+  if (!fieldMaxHp.has(key)) {
+    const kit = rules.defaultKit(id,{element,enemy:person.enemy})
+    fieldMaxHp.set(key,rules.playableKit(kit).hp)
+  }
+  const maxHp = fieldMaxHp.get(key)
+  return {hp:s.hp[id] ?? maxHp,maxHp}
 }
 function unit(s, n, side, duel = false) {
   const enemy = side === 'enemy' && !duel
@@ -177,7 +311,7 @@ function unit(s, n, side, duel = false) {
         difficulty: s.difficulty,
         members: s.party.length
       })
-    : kit.hp
+    : side === 'enemy' && duel ? Math.max(1,Math.round(kit.hp*(rules.DIFFICULTY[s.difficulty]?.hp || 1))) : kit.hp
   return {
     id: side + '-' + n,
     name: n,
@@ -207,15 +341,26 @@ function rollForTable(state) {
   }
   return roll
 }
-function begin(s, n, duel, training=false) {
+function begin(s, n, duel, training=false, challenge) {
   requireThat(total(s.deck) > 0, '请先在牌组中加入行动牌。')
   const party = duel ? [s.party[0]] : s.party
   const units = [...party.map((n) => unit(s, n, 'party')), unit(s, n, 'enemy', duel)]
   if (duel) units[0].hp = units[0].maxHp
+  const foe = units.at(-1)
+  const style = !training && rivalStyles[n]
+  if (style) foe.kit = rivalKit(foe.kit,style)
+  if (challenge) {
+    const mode = rivalStories[challenge.id]
+    const setup = mode.choices[challenge.choice]
+    foe.hp = foe.maxHp = Math.max(1,Math.round(foe.maxHp * mode.scale))
+    Object.assign(units[0],setup.ours)
+    if (setup.foe) Object.assign(foe,setup.foe)
+  }
   requireThat(
     units.some((u) => u.side === 'party' && u.hp > 0),
     '队伍需要先在神像恢复生命。'
   )
+  const difficulty = s.difficulty || 'normal'
   const state = {
     units,
     duel, training,
@@ -224,7 +369,9 @@ function begin(s, n, duel, training=false) {
     supports: [],
     fields: [],
     active: {},
-    difficulty: duel ? 'normal' : s.difficulty || 'normal'
+    difficulty,
+    enemyActions: training ? 1 : duel ? Math.max(1,(challenge ? rivalStories[challenge.id].actions : 2)+({easy:-1,normal:0,hard:1}[difficulty] || 0)) : 2,
+    ...(challenge ? {challenge} : {})
   }
   const draw = rules.drawCards(rules.deckFrom(s.deck), rules.HAND_START)
   s.battle = { state, hand: draw.drawn, deck: draw.deck, first: 'party', roll: rollForTable(state) }
@@ -248,20 +395,105 @@ function arrive(s, id) {
   )
   s.scene = scenes.length ? scenes[count % scenes.length] : null
 }
-function travel(s, id) {
+function travel(s, id, onFoot, guided = false) {
   const place = Object.hasOwn(places, id) && places[id]
   requireThat(place && s.place !== id, '请选择其他目的地。')
+  const known = Object.hasOwn(visits(s), id)
+  requireThat(onFoot || known, '这处传送锚点还未开启，请先踏查。')
   arrive(s, id)
-  note(s, '抵达' + place.label + '。')
+  note(s, known ? '抵达' + place.label + '。' : '抵达' + place.label + '，已开启传送锚点。')
   if (place.statue) {
     s.hp = {}
     note(s, '神像恢复了全队生命。')
-  } else if (opponents(s).length && Math.random() * 100 < place.rate && total(s.deck))
-    begin(s, pick(opponents(s)), false)
+  } else if (onFoot && !guided && place.rate > 0 && total(s.deck)) {
+    const enemies = opponents(s)
+    if (enemies.length && Math.random() * 100 < place.rate) begin(s, pick(enemies), false)
+  }
 }
-function outside(s, a, story) {
+function letterEvidence(s) {
+  const inviting = ['Klee','Diona','Nahida'].find(id=>s.invitations?.[id]?.first)
+  return [
+    s.lastCourt && {kind:'seelie', label:'石座旁的旧路', fact:'你们曾循着仙灵走过被遗忘的小路。禾禾决定把能辨认的地标也标在抄录图上。'},
+    Object.keys(s.commissionReports || {}).length > 0 && {kind:'commission', label:'协会的沿途见闻', fact:'你们拿出已经交付的调查见闻，给回执补上沿途可复核的路标。'},
+    (s.lakePractice || s.mondstadtChampion) && {kind:'duel', label:'牌桌旁的记号', fact:'你们沿用牌桌上区分留牌和弃牌的办法，用两种记号区分留座与空账。'},
+    inviting && {kind:'outing', label:'和'+label(inviting)+'的约定', fact:'你们想起和'+label(inviting)+'共同留下的记号，决定让下一位旅人也能找到约定的位置。'}
+  ].filter(Boolean)
+}
+const rivalEndings = record => record?.endings || (record?.won ? [record.choice] : [])
+const rivalRewardEarned = (record,event) => Boolean(record?.won &&
+  (!rivalCards[event.reward]?.foil || record.reward===event.reward))
+const storyDestination = (s,id) => {
+  const story = rivalStories[id]
+  return s.party.includes(id) ? story.place : s.waiting[id] || story.place
+}
+export function rivalStory(s,id) {
+  if (!Object.hasOwn(rivalStories,id)) return null
+  const event = rivalStories[id]
+  const saved = s.rivalStories?.[id]
+  const unlocked = rivalEndings(saved)
+  const place = storyDestination(s,id)
+  return {id,title:event.title,place,person:label(id),location:placeName(place),
+    won:!!saved?.won,rewardEarned:rivalRewardEarned(saved,event),active:saved?.choice!==undefined,summary:event.summary,reward:card(event.reward),
+    strength:event.actions===3?'高强度':event.scale>1?'进阶':'常规',
+    complete:unlocked.length===event.choices.length,
+    endings:event.choices.map(({label,closing},index)=>({label,text:unlocked.includes(index)?closing:''}))}
+}
+export function rivalMapEvents(s) {
+  return Object.entries(rivalStories).flatMap(([id,event])=>{
+    if (id===s.party[0] || !friendly(s,id)) return []
+    const place = storyDestination(s,id)
+    const saved = s.rivalStories?.[id]
+    return [{place,title:event.title,person:label(id),won:!!saved?.won,
+      active:saved?.choice!==undefined,complete:rivalEndings(saved).length===event.choices.length}]
+  })
+}
+function outside(s, a, story, narratedBook) {
   const here = places[s.place]
   switch (a.type) {
+    case 'rival-route': {
+      const entry = rivalsById.get(a.id)
+      requireThat(entry && a.id!==s.party[0] && friendly(s,a.id), '这位牌手目前无法赴约。')
+      if (a.practice!==true) return travel(s,storyDestination(s,a.id),true,true)
+      const practicePlace = nearby(s).includes(a.id) ? s.place : s.waiting[a.id] || entry.place
+      return travel(s,practicePlace,true,true)
+    }
+    case 'rival-story': {
+      const event = Object.hasOwn(rivalStories,a.id) && rivalStories[a.id]
+      requireThat(event && s.place===storyDestination(s,a.id) && nearby(s).includes(a.id), '请到约定地点与牌手相见。')
+      const saved = s.rivalStories?.[a.id]
+      if (a.choice !== undefined) {
+        requireThat(Number.isInteger(a.choice) && event.choices[a.choice], '请选择本场故事的一种做法。')
+        const records = s.rivalStories ||= {}
+        records[a.id] = {...saved,choice:a.choice,endings:rivalEndings(saved),last:undefined}
+        return
+      }
+      requireThat(saved?.choice !== undefined, '请先在舞台选定这局牌的起手办法。')
+      return begin(s,a.id,true,s.battleRules==='training',{id:a.id,choice:saved.choice})
+    }
+    case 'letter-route': {
+      const book = currentLetter(s.letter, narratedBook)
+      const scene = letterScene(book, s.place)
+      const target = scene.ended && !book.postscript ? scene.postscript : scene
+      requireThat(!target.here && a.id && a.id === target.place, '请跟随当前主线的目的地。')
+      return travel(s, a.id, true, true)
+    }
+    case 'letter': {
+      const book = currentLetter(s.letter, narratedBook)
+      const scene = letterScene(book, s.place)
+      const option = letterPerformance(scene)?.options.find(choice=>choice.id === a.id)
+      requireThat(option, '请到本幕地点，选择当前剧情中的行动。')
+      const evidence = scene.id === 'interpret' && a.evidence && letterEvidence(s).find(item=>item.kind===a.evidence)
+      requireThat(!a.evidence || evidence, '这条见闻尚未获得。')
+      s.letter = advanceLetter(book, s.place, option.id, option.fact+(evidence ? evidence.fact : ''), null)
+      return note(s, '第七封回执 · '+option.fact)
+    }
+    case 'letter-postscript': {
+      const book = currentLetter(s.letter, narratedBook)
+      const extra = letterScene(book, s.place).postscript
+      requireThat(extra?.here && !book.postscript, '请前往尾声地点。这段见闻只记录一次。')
+      s.letter = {...book,postscript:true}
+      return note(s, '回执尾声 · '+extra.name+'。'+extra.text)
+    }
     case 'court': {
       const route = playCourt(s, a)
       if (route) note(s, '仙灵沿「' + route + '」归庭。')
@@ -300,21 +532,28 @@ function outside(s, a, story) {
       requireThat(s.commission, '当前没有旅行委托。')
       delete s.commission
       delete s.commissionCard
+      delete s.commissionClue
       return note(s, '已放回这份旅行委托。')
+    case 'inspect-commission':
+      requireThat(s.commission === s.place && !s.commissionCard, '请先抵达见闻委托现场。')
+      requireThat(['tracks','signpost'].includes(a.id), '请查看现场的途经痕迹或路标。')
+      s.commissionClue = a.id
+      return
     case 'report-commission':
       requireThat(s.commission === s.place && !s.commissionReports?.[s.place], '请先抵达委托地点。')
       requireThat(!s.commissionCard, '请赢下目标地点的野战来完成寻牌。')
+      requireThat(s.commissionClue, '请先调查一条现场线索。')
       if (a.words !== undefined) {
         requireThat(typeof a.words === 'string' && a.words.trim().length <= 100, '见闻请控制在 100 字以内。')
-        if (a.words.trim()) {
-          s.fieldNotes ||= {}
-          s.fieldNotes[s.place] = a.words.trim()
-          s.latestFieldNote = s.place
-        }
       }
+      s.fieldNotes ||= {}
+      s.fieldNotes[s.place] = a.words?.trim() || investigation(s.place)[s.commissionClue][1]
+      s.latestFieldNote = s.place
       return finishCommission(s, 'survey')
     case 'travel':
       return travel(s, a.id)
+    case 'explore':
+      return travel(s, a.id, true)
     case 'join':
       requireThat(residents(s).includes(a.id) && s.party.length < 4, '队伍已满，或角色不在这里。')
       s.party.push(a.id)
@@ -339,7 +578,7 @@ function outside(s, a, story) {
     case 'eat': {
       const food = Object.hasOwn(fieldFood, a.id) && fieldFood[a.id]
       requireThat(food && s.bag[a.id] > 0 && s.party.includes(a.person), '请选择同行成员和背包里的恢复料理。')
-      const member = unit(s, a.person, 'party')
+      const member = fieldHealth(s, a.person)
       const amount = member.hp <= 0 ? food.revive : food.revive ? 0 : food.heal
       const hp = Math.min(member.maxHp, member.hp + amount)
       requireThat(hp > member.hp, '这道料理对该成员当前的生命状态无效。')
@@ -362,8 +601,12 @@ function outside(s, a, story) {
       s.element = here.statue
       return note(s, '旅行者与' + elements[s.element] + '元素产生了共鸣。')
     case 'difficulty':
-      requireThat(['easy', 'normal', 'hard'].includes(a.id), '请选择野战难度。')
+      requireThat(['easy', 'normal', 'hard'].includes(a.id), '请选择有效的难度。')
       s.difficulty = a.id
+      return
+    case 'battle-rules':
+      requireThat(['training', 'standard'].includes(a.id), '请选择有效的对局规则。')
+      s.battleRules = a.id
       return
     case 'traveler': {
       requireThat(Object.hasOwn(people, a.id) && a.id !== s.party[0], '请选择其他角色。')
@@ -380,10 +623,10 @@ function outside(s, a, story) {
     }
     case 'duel':
       requireThat(nearby(s).includes(a.id), '切磋对象须在场。')
-      return begin(s, a.id, true, a.training === true)
+      return begin(s, a.id, true, a.training ?? (s.battleRules === 'training'))
     case 'encounter':
       requireThat(opponents(s).length, '此处没有可交战的对手。')
-      return begin(s, pick(opponents(s)), false)
+      return begin(s, pick(opponents(s)), false, s.battleRules === 'training')
     default:
       throw Error('未知的旅行操作。')
   }
@@ -395,8 +638,8 @@ function summarize(s, r) {
     const u = rules.unitById(r.state, e.target)
     if (['hit','heal','shield'].includes(e.type) && u) {
       const actor = rules.unitById(r.state, e.actor)
-      const move = labels[e.source]
       const ownMove = cast && cast.actor === e.actor && cast.step === e.step && !e.source
+      const move = labels[e.source] || (ownMove && (labels[cast.name] || moveTypes[cast.kind]))
       const moveKind = ownMove ? (cast.kind==='basic' ? (actor?.kit?.moves?.[0]?.name===cast.name?'normal':'skill') : cast.kind==='special'?'burst':cast.kind) : null
       const windup = Boolean(ownMove && !cast.presented && (e.type==='hit' || moveKind==='burst'))
       if (windup) cast = {...cast,presented:true}
@@ -445,6 +688,25 @@ function next(s, r) {
     s.lastDuel = { rival, won: Boolean(result.victory), place: s.place }
     if (!result.fled && rival === 'Klee' && s.place === START) s.lakePractice = true
     if (result.victory && rival === 'Diona' && s.place === 'starter-the-cat-s-tail' && s.lakePractice) s.mondstadtChampion = true
+    if (r.state.challenge) {
+      const {id,choice}=r.state.challenge
+      const info=rivalStories[id]
+      const record=s.rivalStories[id]
+      record.last = result.victory ? 'won' : result.fled ? 'fled' : 'lost'
+      if (result.victory) {
+        const endings = rivalEndings(record)
+        if (!endings.includes(choice)) {
+          record.endings = [...endings,choice]
+          if (record.won) note(s,'解锁了「'+info.title+'」的另一个结局。')
+        }
+        if (!rivalRewardEarned(record,info)) {
+          s.bag[info.reward] = (s.bag[info.reward] || 0) + 1
+          record.reward = info.reward
+          note(s,'完成「'+info.title+'」，获得「'+card(info.reward)+'」。')
+        }
+        record.won = true
+      }
+    }
   }
   s.lastBattleWon = Boolean(result.victory)
   if (result.victory) {
@@ -471,6 +733,19 @@ function next(s, r) {
 function fight(s, a) {
   const b = s.battle
   if (b.roll) {
+    if (a.type === 'redraw-opening') {
+      requireThat(b.state.round===1 && !b.openingRedrawn && !b.roll.rerolls, '起手只能更换一次，请在重投前选择。')
+      const indices = a.indices
+      requireThat(Array.isArray(indices) && indices.length>0 && indices.length<=b.deck.length &&
+        new Set(indices).size===indices.length && indices.every(i=>Number.isInteger(i) && i>=0 && i<b.hand.length),
+      '请选择要换掉的起手牌。')
+      const draw = rules.drawCards(b.deck,indices.length)
+      const returned = indices.map(index=>b.hand[index])
+      indices.forEach((index,i)=>{ b.hand[index]=draw.drawn[i] })
+      b.deck = [...draw.deck,...returned]
+      b.openingRedrawn = true
+      return
+    }
     if (a.type === 'reroll') {
       requireThat(
         !b.roll.rerolls &&
@@ -482,7 +757,8 @@ function fight(s, a) {
       return
     }
     requireThat(a.type === 'ready', '请先确认本轮元素骰。')
-    return next(s, rules.startRound(b.state, { ...b, dice: b.roll.dice, items: rules.CARD_DEFS, ...(b.state.training ? {enemyActions:1} : {}) }))
+    return next(s, rules.startRound(b.state, { ...b, dice: b.roll.dice, items: rules.CARD_DEFS,
+      enemyActions: b.state.enemyActions ?? (b.state.training ? 1 : 2) }))
   }
   const r = b.round
   r.items = rules.CARD_DEFS
@@ -514,7 +790,9 @@ function fight(s, a) {
   requireThat(!result || result.ok, '行动未生效，请检查所选骰子的数量、元素和目标。')
   next(s, r)
 }
-export function act(s, a, story = {}) {
+export function act(s, a, story = {}, book) {
+  if (a.type === 'map-marker') { mapMarker(s,a); s.revision++; return }
+  if (a.type === 'cg-condition') { (s.cgConditions ||= {})[a.id] = a.rule; s.revision++; return }
   s.exchange = []
   if (s.battle && a.type === 'auto-round') {
     requireThat(
@@ -528,12 +806,22 @@ export function act(s, a, story = {}) {
       fight(s, { type: 'auto' })
     }
   } else if (s.battle) fight(s, a)
-  else outside(s, a, story)
+  else outside(s, a, story, book)
   s.revision++
 }
 export function description(s, story = {}, memories = []) {
   const presentIds = new Set(nearby(s))
   const facts = []
+  let activeRival
+  for (const id of presentIds) {
+    const record = s.rivalStories?.[id], event = rivalStories[id]
+    const ending = event?.choices[rivalEndings(record).at(-1)]
+    if (ending) facts.push(label(id)+'曾和玩家完成「'+event.title+'」。'+ending.closing)
+    const choice = event?.choices[record?.choice]
+    if (!activeRival && choice && record.last!=='won' && storyDestination(s,id)===s.place)
+      activeRival = label(id)+'的见闻「'+event.title+'」正在进行。玩家选择了「'+choice.label+'」。牌局结果由牌桌结算。'
+  }
+  if (activeRival) facts.unshift(activeRival)
   const known = new Set([s.party[0],...presentIds])
   for (const id of [...presentIds].slice(0,6)) {
     const ties = Object.entries(people[id].ties || {}).filter(([other])=>known.has(other))
@@ -622,17 +910,29 @@ export function battleView(b) {
   }))
   const view = {
     number: state.round,
+    difficulty: state.difficulty || 'normal',
+    rules: state.training ? 'training' : 'standard',
+    duel: Boolean(state.duel),
     units,
     dice: (b.roll?.dice || r.dice).map((d) => elements[d.face]),
     rolling: !!b.roll,
     reroll: b.roll ? !b.roll.rerolls : !!r.pendingReroll,
     extraRoll: !!r?.pendingReroll
   }
-  if (!r) return view
-  view.deckLeft = r.deck.length
-  const live = { ...r, items: rules.CARD_DEFS }
-  const options = state.units.filter((u) => u.side === 'party')
   const foe = rules.activeOf(state, 'enemy')
+  const style = !state.training && rivalStyles[foe?.card]
+  const challenge = state.challenge && rivalStories[state.challenge.id]
+  if (style) view.tactic = {label:style.label,hint:style.hint}
+  else if (foe && !state.training) {
+    const effects = foe.kit.moves.flatMap(move=>move.effects)
+    if (effects.some(effect=>effect.type==='summon')) view.tactic = {label:'召唤牵制',hint:'回合结束前看看召唤物还能行动几次。'}
+    else if (effects.some(effect=>effect.type==='damage' && effect.target==='all')) view.tactic = {label:'群体攻击',hint:'换人仍会波及后台，留意全队生命。'}
+    else if (effects.some(effect=>effect.type==='shield')) view.tactic = {label:'设盾防守',hint:'破盾后再用高伤害技能。'}
+  }
+  if (challenge) view.challenge = {title:challenge.title,person:state.challenge.id}
+  view.enemyActions = state.enemyActions ?? (state.training ? 1 : 2)
+  if (b.roll && state.round===1 && !b.openingRedrawn && !b.roll.rerolls && b.deck.length)
+    view.openingHand = {limit:Math.min(b.deck.length,b.hand.length),cards:b.hand.map(cardPresentation)}
   const intent = foe && rules.intentPreview(state, foe)
   if (intent?.skip) view.intent = '对手受' + (intent.reason === 'Frozen' ? '冻结' : '石化') + '影响，将跳过行动。'
   else if (intent) {
@@ -650,6 +950,10 @@ export function battleView(b) {
     details.push(...intent.kinds.map((k) => kinds[k]).filter(Boolean))
     view.intent = (labels[intent.name] || moveTypes[intent.kind]) + '：' + details.join('、')
   }
+  if (!r) return view
+  view.deckLeft = r.deck.length
+  const live = { ...r, items: rules.CARD_DEFS }
+  const options = state.units.filter((u) => u.side === 'party')
   view.moves = rules.movesOf(active).map((m, i) => {
     const cost = rules.costOf(active, m)
     const check = rules.moveCheck(live, i)
@@ -700,10 +1004,7 @@ export function battleView(b) {
     const checks = candidates.map((target) => [target || '', rules.cardCheck(live, i, target)])
     const valid = checks.filter(([, check]) => check.ok)
     return {
-      id,
-      label: card(id),
-      art: cardArt.has(id),
-      text: labels[item.text] || '',
+      ...cardPresentation(id),
       cost: rules.cardCost(live, item, id).cost,
       targets: valid.map(([target]) => target),
       payment: valid[0]?.[1].dice ?? null,
@@ -712,7 +1013,7 @@ export function battleView(b) {
   })
   view.tunable = r.dice.flatMap((_, i) => rules.tuneCheck(live, i).ok ? [i] : [])
   view.force = r.needsActive
-  view.choices = r.pendingChoice?.cards.map((id) => ({ id, label: card(id) })) || []
+  view.choices = r.pendingChoice?.cards.map(cardPresentation) || []
   view.effects = [...(state.summons || []), ...(state.supports || [])].map(
     (e) => (labels[e.name] || (e.side === 'enemy' ? '敌方效果' : '我方效果')) + ' × ' + (e.rounds ?? e.usage ?? 1)
   )
@@ -720,43 +1021,71 @@ export function battleView(b) {
 }
 export function project(s, story = {}, arrival, memories = [], book, threads = []) {
   const narrative = narrativeState(s,arrival)
-  const chapter = letterScene(book,narrative.place)
+  book = currentLetter(s.letter, book)
+  const chapter = letterScene(book,s.place), performance = letterPerformance(chapter)
+  const localResidents = residents(s)
+  const localNearby = [...s.party.slice(1), ...localResidents]
+  const narrativeNearby = narrative === s ? localNearby : nearby(narrative)
+  const courtFacts = s.battle ? [] : Object.keys(s.courts || {}).flatMap(id=>courtMemories(s,id))
   const face = t => {
-    const here=nearby(narrative).includes(t.who)
+    const here=narrativeNearby.includes(t.who)
     const waypoint=s.waiting[t.who] || people[t.who]?.home
     return {...t,label:label(t.who),ownerLabel:label(t.owner || t.who),here,
       waypoint,where:here?placeName(narrative.place):placeName(waypoint)}
   }
   const trips = Object.keys(outings).flatMap(id => {
     const trip = outingView(id, s.invitations?.[id], s.place)
-    if (!trip || (trip.stage === 'offer' && !nearby(s).includes(id))) return []
+    if (!trip || (trip.stage === 'offer' && !localNearby.includes(id))) return []
     const waiting = s.waiting[id] || trip.home
     return [{ ...trip, label: label(id), destinationLabel: places[trip.destination].label,
       homeLabel: places[trip.home].label, withParty: s.party.slice(1).includes(id),
-      canJoin: residents(s).includes(id), waiting, waitingLabel: places[waiting].label }]
+      canJoin: localResidents.includes(id), waiting, waitingLabel: places[waiting].label }]
   })
   const person = (n) => {
     const record = s.invitations?.[n]
     const keepsake = invitations[n]?.routes[record?.first]
     return { id: n, label: label(n), portrait: people[n]?.portrait, trust: hearts(s, n, story),
+      tactic:rivalStyles[n]?.label,
       localLead:localLead(s,n),
       memories: [...(keepsake ? [keepsake.memory, ...(record.answer ? ['旅行者留下的话：'+record.answer] : [])] : []),
-        ...Object.keys(s.courts || {}).flatMap(id => courtMemories(s,id)).filter(m => m.party.includes(n)).map(m => m.fact),
+        ...courtFacts.filter(m => m.party.includes(n)).map(m => m.fact),
         ...trips.filter(t => t.person === n && t.result).map(t => '同行留物「' + t.item + '」 · ' + t.result),
         ...memories.filter(m=>m.person===n).slice(-3).map(m=>m.fact)] }
   }
   const commission = s.battle ? null : s.commission || commissionOffer(s)
+  const localRivals = s.battle ? [] : localNearby.filter(id=>
+    Object.hasOwn(rivalStories,id) && storyDestination(s,id)===s.place).map(id=>{
+    const info = rivalStories[id]
+    const saved = s.rivalStories?.[id]
+    return {...rivalStory(s,id),opening:info.opening,tactic:rivalTactic(id),
+      choice:saved?.choice,result:saved?.last,
+      choices:info.choices.map(({label,line,ours,foe})=>({label,line,
+        effect:[ours.shield && '你有 '+ours.shield+' 点护盾',ours.energy && '你有 '+ours.energy+' 点能量',
+          foe?.shield && '对手有 '+foe.shield+' 点护盾'].filter(Boolean).join('，')}))}
+  })
   return {
     revision: s.revision,
+    mapMarkers: s.mapMarkers || [],
+    visited: Object.keys(visits(s)),
+    stageActors: [...new Set([s.scene?.person, ...localNearby])]
+      .filter(id=>id && id !== s.party[0] && friendly(s,id)).slice(0,4).map(label),
     lakePractice: !!s.lakePractice,
     mondstadtChampion: !!s.mondstadtChampion,
     place: s.place,
+    battleRules: s.battleRules || 'standard',
     location: places[s.place].label,
     region: places[s.place].region,
     log: s.log,
     trips,
     chronicle:{chapter:chapter.chapter, destination:chapter.place, destinationLabel:placeName(chapter.place),
-      opening:!book, goal:chapter.goal, ending:chapter.title, legacy:chapter.legacy, entries:chapter.entries},
+      opening:!book, here:chapter.here, goal:chapter.goal, ending:chapter.title, legacy:chapter.legacy,
+      postscript:chapter.postscript && {name:chapter.postscript.name, place:chapter.postscript.place,
+        location:placeName(chapter.postscript.place), here:chapter.postscript.here, seen:!!book.postscript,
+        text:book.postscript || chapter.postscript.here ? chapter.postscript.text : undefined},
+      entries:chapter.entries, chapters:letterProgress(chapter), scene:performance && {
+        speaker:performance.speaker, text:performance.text, options:performance.options.map(({id,label})=>({id,label})),
+        evidence:chapter.id === 'interpret' ? letterEvidence(s).map(({kind,label})=>({kind,label})) : []
+      }},
     leads:pairs.filter(p=>!threads.some(t=>t.owner===p.names[0] && t.title===p.title)).map(p=>face({title:p.title,who:p.names[0],next:p.parts[0].split('。')[0]+'。'})),
     threads:threads.map(face),
     exchange: s.exchange || [],
@@ -764,13 +1093,14 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
     ...(s.battle
       ? { battle: battleView(s.battle) }
       : {
+          localRivals,
           court:courtView(s,id => ({rewardName:card(id), effect:labels[rules.CARD_DEFS[id].text], art:cardArt.has(id)})),
           courtPlaces:Object.keys(courts).map(id => ({
-            id, label:places[id].label, found:Object.keys(s.courts?.[id]?.found || {}).length
+            id, label:places[id].label, found:Object.keys(s.courts?.[id]?.found || {}).length,
+            total:courts[id].routes.length
           })),
-          visited: Object.keys(visits(s)),
           invitations: Object.entries(invitations).flatMap(([id, story]) => {
-            if (!nearby(s).includes(id)) return []
+            if (!localNearby.includes(id)) return []
             const record = s.invitations?.[id]
             if (s.place !== story.place) {
               if (!record?.first || (record.answer && record.answerVisit !== (s.travelRevision || 0))) return []
@@ -793,18 +1123,15 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
           enemies: opponents(s).length,
           element: elements[s.element],
           party: s.party.map((n) => {
-            const { hp, maxHp } = unit(s, n, 'party')
+            const { hp, maxHp } = fieldHealth(s,n)
             return { ...person(n), hp, maxHp }
           }),
-          nearby: residents(s).map(person),
+          nearby: localResidents.map(person),
           bag: Object.entries(s.bag).map(([id, n]) => ({
-            id,
+            ...cardPresentation(id),
             n,
             count: s.deck[id] || 0,
-            label: card(id),
-            art: cardArt.has(id),
-            fieldFood: fieldFood[id],
-            text: labels[rules.CARD_DEFS[id].text] || ''
+            fieldFood: fieldFood[id]
           })),
           deckSize: total(s.deck),
           commission: commission
@@ -812,7 +1139,8 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
                 id: commission,
                 label: places[commission].label,
                 active: Boolean(s.commission),
-                ...(s.commissionCard ? { reward: card(s.commissionCard) } : {})
+                clue: s.commissionClue,
+                ...(s.commissionCard ? { reward: card(s.commissionCard) } : { investigation:investigation(commission) })
               }
             : null,
           surveyed: Object.keys(s.commissionReports || {}),

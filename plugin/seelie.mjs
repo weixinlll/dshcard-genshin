@@ -5,6 +5,20 @@ const questions = {
   Diona:['它为了这个软木塞挠了半天门。你说，要给它留在什么地方才找得到？','明天那孩子问铃怎么没响，你会把今晚的事告诉他吗？'],
   Nahida:['如果下一位旅人也数到第七级，你希望他先发现种子，还是先读到你的话？','假如从那只小蛾的眼睛看，这一段路会叫什么名字呢？']
 }
+const trails = {
+  'expansion-starfell-lake': [
+    [{ directions:['沿着水面的小光点','穿过干燥的高草'], correct:0 }, { directions:['沿栈桥往上','绕到幼鱼聚集的石座'], correct:1 }],
+    [{ directions:['去芦苇深处','沿旧栈桥找白帆'], correct:1 }, { directions:['跟着纸帆落下的倒影','顺着岸边的旧脚印'], correct:0 }]
+  ],
+  'starter-the-cat-s-tail': [
+    [{ directions:['跟着猫爪声到雨棚','上楼查看窗台'], correct:0 }, { directions:['去推酒馆的门','看看老猫围着的木碗'], correct:1 }],
+    [{ directions:['翻看门阶的脚印','顺着檐灯上窗台'], correct:1 }, { directions:['从松下来的铃绳旁绕过去','拉一拉铃绳'], correct:0 }]
+  ],
+  'starter-sanctuary-of-surasthana': [
+    [{ directions:['跟着有墨迹的叶脉','去花粉密集的枝头'], correct:0 }, { directions:['追着飘动的叶子','在第七级台阶停下'], correct:1 }],
+    [{ directions:['读石阶上的墨痕','跟着飘落的花粉向下'], correct:1 }, { directions:['停在藏着小翅膀的花瓣旁','拨开更深处的叶子'], correct:0 }]
+  ]
+}
 export const courts = {
   'expansion-starfell-lake': {
     title:'湖上有两条光路', scene:'仙灵贴着水面飞了半圈，又折回岸边。旧石座上刻着两幅图，一幅画鱼，一幅画帆。',
@@ -49,12 +63,15 @@ export function courtView(s, cardInfo) {
   if (!court) return null
   const run = s.courts?.[s.place] || {}
   const lamps = run.lamps ?? court.initial
+  const checkpoint = run.trail && trails[s.place][run.trail.route]?.[run.trail.step]
   return {
     title:court.title, scene:court.scene, lamps:court.lamps.map((name,i) => ({name, lit:lit(lamps,i)})),
     assist:s.party.slice(1).includes(court.partner) && !run.helped && !lit(lamps,court.assistAt) ? court.assist : '',
-    feedback:run.feedback, finished:run.finish !== undefined, partner:court.partner,
+    feedback:run.feedback, finished:run.finish !== undefined, partner:court.partner, tracked:run.tracked,
+    trail:checkpoint ? {route:run.trail.route,step:run.trail.step,total:trails[s.place][run.trail.route].length,
+      directions:checkpoint.directions,mistake:run.trail.mistake} : null,
     routes:court.routes.map((r,i) => ({ title:r.title, intent:r.intent,
-      lights:court.lamps.map((_,k)=>lit(r.pattern,k)), ready:lamps === r.pattern,
+      lights:court.lamps.map((_,k)=>lit(r.pattern,k)), ready:!run.found?.[i] && lamps === r.pattern,
       hint:court.lamps[firstTap(lamps,r.pattern)], reward:r.card, ...cardInfo(r.card), collected:Boolean(run.found?.[i]),
       question:run.finish === i ? courtQuestion(s) : '',
       answer:run.found?.[i]?.answer,
@@ -75,15 +92,38 @@ export function playCourt(s, a) {
     memory.answer = a.words.trim()
     return
   }
-  if (a.move === 'again' && run.finish !== undefined) {
+  if (a.move === 'look-around' && run.finish !== undefined && court.routes.some((_,i)=>!run.found[i])) {
     delete run.finish
     delete run.helped
     delete run.feedback
     run.lamps = court.initial
+    run.tracked = Number.isInteger(a.index) && court.routes[a.index] && !run.found[a.index] ? a.index : undefined
     return
   }
+  if (a.move === 'follow' && run.trail) {
+    const checkpoint = trails[s.place][run.trail.route]?.[run.trail.step]
+    if (!checkpoint?.directions[a.index]) throw Error('请从现场的两条路里选择。')
+    if (a.index !== checkpoint.correct) {
+      run.trail.mistake = true
+      return
+    }
+    delete run.trail.mistake
+    if (++run.trail.step < trails[s.place][run.trail.route].length) return
+    const routeIndex = run.trail.route, route = court.routes[routeIndex]
+    delete run.trail
+    run.finish = routeIndex
+    run.found[routeIndex] = { party:[...s.party], helped:!!run.helped }
+    s.bag[route.card] = (s.bag[route.card] || 0) + 1
+    run.feedback = '奖励已收入背包。'
+    s.lastCourt = s.place
+    return route.title
+  }
+  if (run.trail) throw Error('先跟着仙灵到达前面的石座。')
   if (run.finish !== undefined) throw Error('这只仙灵已经归庭。')
-  if (a.move === 'touch' && Number.isInteger(a.index) && touches[a.index]) {
+  if (a.move === 'scout' && Number.isInteger(a.index) && court.routes[a.index] && !run.found[a.index]) {
+    run.tracked = a.index
+    delete run.feedback
+  } else if (a.move === 'touch' && Number.isInteger(a.index) && touches[a.index]) {
     run.lamps ^= touches[a.index]
     run.feedback = court.lamps[a.index] + '灯轻轻一响，' +
       (court.lamps.filter((_,i)=>lit(run.lamps,i)).join('、') || '三盏灯都暗了') +
@@ -92,17 +132,9 @@ export function playCourt(s, a) {
     run.lamps |= 1 << court.assistAt
     run.helped = true
     run.feedback = court.reply
-  } else if (a.move === 'guide' && Number.isInteger(a.index) && court.routes[a.index]?.pattern === run.lamps) {
-    const route = court.routes[a.index]
-    run.finish = a.index
-    const first = !run.found[a.index]
-    if (first) {
-      run.found[a.index] = { party:[...s.party], helped:!!run.helped }
-      s.bag[route.card] = (s.bag[route.card] || 0) + 1
-    }
-    run.feedback = first ? '仙灵归庭，石座旁的牌已收入背包。' : '仙灵归庭。你认出了上回走过的路。'
-    s.lastCourt = s.place
-    return route.title
+  } else if (a.move === 'guide' && Number.isInteger(a.index) && !run.found[a.index] && court.routes[a.index]?.pattern === run.lamps) {
+    run.trail = {route:a.index,step:0}
+    delete run.feedback
   } else throw Error('请根据当前灯光和同行伙伴选择。')
 }
 

@@ -22,6 +22,7 @@ const cues = {
   loss: [0.26, [68, 64, 57]]
 }
 const pitch = note => 440 * (2 ** ((note - 69) / 12))
+let tableMusicBuffer
 
 function pluckMusic(context) {
   const beat = 0.45, rate = 16000
@@ -67,7 +68,7 @@ export function writeTableVolumes(volumes) {
 }
 
 export function createTableAudio(resolveClip) {
-  let context, source, musicGain, musicBuffer
+  let context, source, musicGain, musicPending, playingMusic = false
   let volumes = readTableVolumes()
   const combat = createBattleSound({resolveClip,getContext:()=>context})
   function unlock() {
@@ -82,15 +83,29 @@ export function createTableAudio(resolveClip) {
     combat.unlock()
   }
   function music(playing) {
+    playingMusic = playing
     if (!playing || !volumes.music) {
       if (source) { source.stop(); source.disconnect(); source = null }
       return
     }
     unlock()
     if (!context || source) return
-    musicBuffer ??= pluckMusic(context)
+    if (!tableMusicBuffer) {
+      if (!musicPending) {
+        const prepare = () => {
+          musicPending = false
+          if (!context || !playingMusic || !volumes.music) return
+          tableMusicBuffer ??= pluckMusic(context)
+          music(true)
+        }
+        musicPending = true
+        if (typeof globalThis.requestIdleCallback === 'function') globalThis.requestIdleCallback(prepare,{timeout:350})
+        else setTimeout(prepare,0)
+      }
+      return
+    }
     source = context.createBufferSource()
-    source.buffer = musicBuffer
+    source.buffer = tableMusicBuffer
     source.loop = true
     source.connect(musicGain)
     musicGain.gain.value = volumes.music / 100
@@ -146,7 +161,7 @@ export function createTableAudio(resolveClip) {
       music(false)
       combat.dispose()
       if (context && context.state!=='closed') void context.close().catch(() => {})
-      context = null; musicBuffer = null
+      context = null
     }
   }
 }
