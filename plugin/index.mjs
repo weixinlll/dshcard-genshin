@@ -61,29 +61,38 @@ export function apply(ctx) {
     return game.rivalMapEvents(await get(gameId,game))
   })
   tavern.handle(name + '/card-catalogue', async () => (await load()).cardCatalogue())
+  tavern.handle(name + '/deck-view', async ({gameId}) => {
+    const game = await load()
+    return game.deckView(await get(gameId,game))
+  })
   tavern.handle(name + '/view', async ({ gameId }) => {
     const game = await load()
     const [state,story] = await Promise.all([get(gameId,game),storyData(gameId)])
     return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads)
   })
-  tavern.handle(name + '/cue', async ({gameId,turn}) => {
+  tavern.handle(name + '/cue', async ({gameId,turn,kind}) => {
     const head = await tavern.getTurnState({gameId})
     if (!Number.isInteger(turn) || turn < 1 || turn !== head.turn || !head.settled || head.busy) return null
     const game = await load()
     const [state, record] = await Promise.all([get(gameId,game),tavern.readTurnData({gameId,turn})])
     if (state.battle) return null
-    let cue = record?.turn === turn && record.textVersion === head.textVersion ? record.data?.cue : null
+    if (kind === 'commission') return game.availableCommission(state)
+      ? {kind:'commission',textVersion:head.textVersion} : null
+    const data = record?.turn === turn && record.textVersion === head.textVersion ? record.data : null
+    if (kind === 'story') {
+      const book = currentLetter(state.letter,data?.book)
+      const story = letterScene(book,state.place)
+      if (story.ended || !story.here || (!head.greeting && !book)) return null
+      return {kind:'story',opening:!book,textVersion:head.textVersion}
+    }
+    let cue = data?.cue
+    if (cue?.kind === 'commission') return null
     if (!cue && head.greeting && !state.lakePractice) {
       const [greeting] = await tavern.getHistory({gameId,from:turn,to:turn})
       const opening = game.authoredOpening(greeting?.rawText || greeting?.text)
       if (opening?.person === 'Klee' && state.place === opening.place) cue = {kind:'duel',person:opening.person}
     }
-    if (!cue) {
-      const book = currentLetter(state.letter,record?.data?.book)
-      const story = letterScene(book,state.place)
-      if (story.ended || !story.here || (!head.greeting && !book)) return null
-      return {kind:'story',opening:!book,textVersion:head.textVersion}
-    }
+    if (!cue) return null
     const actor = game.companions(state).find(person=>person.id===cue.person)
     return actor ? {kind:cue.kind,person:actor.id,label:actor.label,textVersion:head.textVersion} : null
   })

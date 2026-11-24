@@ -192,26 +192,37 @@ export default `
 .teyvat-voice {color:var(--muted)}
 .teyvat-latest {margin-block:14px!important;border-inline-start:2px solid #deb37070;background:#15242c64}
 [data-battle] .teyvat-workspace-head h2 {font-size:clamp(1.25rem,1rem + 1.4dvw,2rem)}
+.teyvat-battle-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-inline-start:auto}
+.teyvat-workspace .teyvat-battle-catalogue {min-height:38px;padding-inline:13px;border-radius:6px;color:#f5e3bc;background:#263d55;border-color:#baa478}
 .teyvat-table-layout {min-width:0;container-type:inline-size}
 .teyvat-workspace .teyvat-match {
-  --table-gold:#e4c995;--table-dark:#101c32;--card-width:clamp(64px,12dvh,118px);
+  --card-width:clamp(64px,12dvh,118px);
   position:relative;display:grid;isolation:isolate;box-sizing:border-box;
   grid-template-columns:minmax(100px,.65fr) minmax(0,2fr) minmax(105px,.65fr);
   grid-template-rows:minmax(0,1fr) minmax(24px,auto) minmax(0,1fr) auto;
   grid-template-areas:"deck field dice" "deck field dice" "deck field dice" "hand hand actions";
   align-items:center;justify-content:stretch;gap:5px 16px;margin:0;min-height:min(79dvh,840px);padding:clamp(14px,2dvw,30px);
-  border:4px solid #344452;border-radius:15px;color:#fff2cf;
-  background:repeating-linear-gradient(54deg,#d3dedb08 0 1px,transparent 1px 33px),
-    radial-gradient(ellipse at 50% 42%,#495f75 0,#273f56 53%,#14263b 86%);
-  box-shadow:0 0 0 1px #ebd5a2,inset 0 0 0 1px #a88e69,inset 0 0 0 6px #182438,inset 0 0 85px #101c34;
+  border:5px solid #715337;border-radius:14px;color:#fff2cf;
+  background:
+    radial-gradient(ellipse at 50% 24%,#ce886228,transparent 34%),
+    radial-gradient(ellipse at 50% 73%,#79c9de1e,transparent 37%),
+    repeating-linear-gradient(45deg,#f1d9a00a 0 1px,transparent 1px 18px),
+    repeating-linear-gradient(-45deg,#f1d9a00a 0 1px,transparent 1px 18px),
+    radial-gradient(ellipse at 50% 46%,#3e5775,#22364f 59%,#141e37);
+  box-shadow:0 0 0 1px #ebd3a2,inset 0 0 0 1px #d7b276,inset 0 0 0 5px #2b2530,0 14px 30px #0a101d8c;
 }
-.teyvat-match:before {content:'';pointer-events:none;position:absolute;inset:10px;z-index:-1;border:1px solid #dcb88560;border-radius:8px;
-  background:radial-gradient(ellipse 41% 56% at 50% 41%,transparent 0 56%,#e9d4ac23 56.3% 57%,transparent 57.2% 74%,#e9d4ac29 74.3% 74.8%,transparent 75%)}
-.teyvat-match:after {content:'';position:absolute;z-index:-1;left:50%;top:42%;
-  width:clamp(108px,23%,282px);aspect-ratio:1;translate:-50% -50%;rotate:45deg;
-  border:1px solid #e8d1a834;box-shadow:0 0 0 5px #121c2b24,inset 0 0 0 7px #e4d2ad12;pointer-events:none}
-.teyvat-field {grid-area:field;min-width:0;display:grid;align-self:stretch;grid-template-rows:1fr 1fr;gap:38px;padding:4px 0 8px}
-.teyvat-table-row {display:grid;align-content:center;min-width:0}
+.teyvat-match:before {content:'';pointer-events:none;position:absolute;inset:10px;z-index:-1;border:1px solid #dcb88590;border-radius:6px;
+  background:
+    linear-gradient(135deg,#ebc88f 0 10%,transparent 10% 18%,#b38e60 18% 20%,transparent 20%) left top/40px 40px no-repeat,
+    linear-gradient(225deg,#ebc88f 0 10%,transparent 10% 18%,#b38e60 18% 20%,transparent 20%) right top/40px 40px no-repeat,
+    linear-gradient(45deg,#ebc88f 0 10%,transparent 10% 18%,#b38e60 18% 20%,transparent 20%) left bottom/40px 40px no-repeat,
+    linear-gradient(315deg,#ebc88f 0 10%,transparent 10% 18%,#b38e60 18% 20%,transparent 20%) right bottom/40px 40px no-repeat;
+  box-shadow:inset 0 0 0 3px #dec29b16}
+.teyvat-field {grid-area:field;min-width:0;display:grid;align-self:stretch;grid-template-rows:1fr auto 1fr;gap:9px;padding:7px 0 10px}
+.teyvat-table-row {display:grid;align-content:center;min-width:0;
+  background:radial-gradient(ellipse 43% 44% at 50% 70%,var(--field-glow),transparent)}
+.teyvat-table-row[data-side=enemy] {--field-glow:#efae783b}
+.teyvat-table-row[data-side=party] {--field-glow:#72cfdf38}
 .teyvat-fighters {display:flex;align-items:center;justify-content:center;gap:clamp(6px,1.4dvw,21px);min-width:0}
 .teyvat-workspace .teyvat-on-field {
   position:relative;box-sizing:border-box;display:block;flex:0 1 var(--card-width);min-width:0;
@@ -219,7 +230,7 @@ export default `
   background:linear-gradient(155deg,var(--element),#243448);box-shadow:0 5px 12px #0b162fbf;
   color:#fff5dc;text-align:center
 }
-.teyvat-workspace .teyvat-on-field[data-active=true] {outline:1px solid #f6d394;outline-offset:3px;box-shadow:0 0 14px #edc98565}
+.teyvat-workspace .teyvat-on-field[data-active=true] {outline:2px double #f6d394;outline-offset:3px;box-shadow:0 0 19px #edc98572}
 .teyvat-workspace .teyvat-on-field[data-defeated=true] {opacity:.46;filter:grayscale(.75)}
 .teyvat-workspace .teyvat-on-field:is([data-aim],[data-casting]) {outline:2px solid #fff1bf;outline-offset:4px;box-shadow:0 0 19px #ffbc8490}
 .teyvat-workspace .teyvat-on-field img {display:block;width:100%;height:100%;max-width:none;object-fit:cover;border-radius:inherit}
@@ -234,11 +245,15 @@ export default `
 .teyvat-energy {position:absolute;display:flex;flex-direction:column;gap:4px;top:12%;right:-5px}
 .teyvat-energy i {width:8px;height:8px;rotate:45deg;background:#1e273a;border:1px solid #dbbc7e}
 .teyvat-energy [data-filled=true] {background:#ffe3a2;box-shadow:0 0 7px #ffe1ab}
-.teyvat-intent {grid-area:2/2;align-self:center;justify-self:center;z-index:2;display:flex;align-items:center;justify-content:center;
-  flex-wrap:wrap;gap:2px 8px;text-align:center;padding:4px 14px;max-width:100%;border-block:1px solid #e5c58d80;background:#17273ae8;color:#fff1d6;
-  border-radius:3px;font-size:.9em;pointer-events:none}
-.teyvat-intent small {color:#eecf99}.teyvat-intent[data-side=enemy] {background:#593738f0;border-color:#ecaf90}
-.teyvat-intent[data-side=party] {background:#374a79f0;border-color:#b3c9f3}
+.teyvat-clash {position:relative;display:grid;justify-items:center;gap:4px;min-width:0;padding-block:5px;text-align:center}
+.teyvat-clash::before {position:absolute;inset:50% 0 auto;content:'';border-top:1px solid transparent;
+  border-image:linear-gradient(90deg,transparent,#d3b785 32%,#fce0a8 50%,#d3b785 68%,transparent) 1;z-index:-1}
+.teyvat-intent,.teyvat-beat {display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:1px 8px;
+  padding:4px 12px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;border:1px solid #e5c58d80;
+  background:#19293ff5;color:#fff1d6;border-radius:6px;font-size:.88em}
+.teyvat-intent small,.teyvat-beat small {color:#f1cd90}
+.teyvat-beat[data-side=enemy] {background:#50323cf5;border-color:#cf8c80}
+.teyvat-beat[data-side=party] {background:#284265f5;border-color:#90b6dc}
 .teyvat-workspace .teyvat-match .impact {position:absolute;top:24%;z-index:4;white-space:nowrap;pointer-events:none;font-family:Georgia,serif;font-weight:bold;
   left:50%;translate:-50%;padding:3px 9px;background:#192339e6;border:1px solid #d9c59275;
   border-radius:6px;color:#ffe5b2;font-size:clamp(1.15rem,1rem + 1.2dvw,2rem);font-variant-numeric:tabular-nums}
@@ -298,7 +313,7 @@ export default `
 .teyvat-workspace .teyvat-roll .teyvat-die {width:100%;font-size:1.3rem}
 .teyvat-workspace .teyvat-roll .teyvat-die:disabled {opacity:.92}
 .teyvat-match[data-rolling] .teyvat-field {opacity:.4}
-.teyvat-match[data-rolling] .teyvat-intent {visibility:hidden}
+.teyvat-match[data-rolling] .teyvat-clash {visibility:hidden}
 .teyvat-match[data-rolling] .teyvat-table-actions {grid-area:1/2/4;align-self:center;justify-self:center}
 @container (max-width:680px) {
   .teyvat-workspace .teyvat-match {
@@ -307,7 +322,7 @@ export default `
     grid-template-areas:"field dice" "field dice" "field dice" "hand hand" "actions actions";
     gap:5px;padding:11px 13px;min-height:min(77dvh,680px)
   }
-  .teyvat-field {padding:6px;gap:28px}
+  .teyvat-field {padding:6px;gap:8px}
   .teyvat-match:before {inset:6px}
   .teyvat-tray {padding:2px}
   .teyvat-dice-grid {gap:3px}
@@ -315,8 +330,7 @@ export default `
   .teyvat-draw-stack {display:none}
   .teyvat-effects {grid-area:4/1;align-self:start;justify-self:start;font-size:.75rem}
   .teyvat-workspace .teyvat-life {min-width:24px;height:25px;font-size:.93rem;top:-7px;left:-7px}
-  .teyvat-intent {grid-area:2/1/3/2;padding:3px 6px;font-size:.77rem}
-  .teyvat-field {gap:49px}
+  .teyvat-intent,.teyvat-beat {padding:3px 6px;font-size:.77rem}
   .teyvat-table-actions {text-align:center}
   .teyvat-action-bar {justify-content:center}
   .teyvat-workspace .teyvat-end {flex:0 0 auto;align-self:center;min-height:42px;padding-inline:8px}
@@ -373,12 +387,6 @@ export default `
 .teyvat-volume input {width:100%;accent-color:#e4c68b}
 .teyvat-workspace[data-table-setup] .teyvat-lobby-actions {align-items:center;gap:8px}
 .teyvat-workspace[data-table-setup] .teyvat-lobby-actions button:not(.teyvat-primary),.teyvat-review-actions button:not(.teyvat-primary) {color:#f2dfbd;background:#2b3c64;border-color:#ab8d67;border-radius:5px}
-.teyvat-workspace .teyvat-match {
-  border-color:#6a4c32;
-  box-shadow:0 0 0 1px #d3b880,inset 0 0 0 1px #b39369,inset 0 0 0 6px #382c26,inset 0 0 70px #1b2542d0;
-  background:repeating-linear-gradient(115deg,#d8e3ff11 0 1px,transparent 1px 14px),
-    radial-gradient(ellipse at 50% 45%,#687eaa 0,#405477 63%,#263450 95%);
-}
 .teyvat-workspace .teyvat-match[data-review] {
   grid-template-rows:minmax(0,1fr) minmax(24px,auto) minmax(0,1fr) auto auto;
   grid-template-areas:"deck field dice" "deck field dice" "deck field dice" "review review actions" "hand hand actions";

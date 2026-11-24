@@ -466,7 +466,7 @@ window.__ModuleLoader__.load({
               (r.collected?'这只仙灵已经归庭。':r.ready?'光路已经连通。':'试着碰一下'+r.hint+'灯。'))))),
           disclosure('查看其他仙灵之庭', otherCourts)))
     }
-    function Deck({ v, act, ui, initialCard }) {
+    function Deck({ v, act, ui, initialCard, readOnly }) {
       const [selected, setSelected] = React.useState(initialCard || '')
       const [query,setQuery] = React.useState('')
       const [mode,setMode] = React.useState('owned')
@@ -505,9 +505,24 @@ window.__ModuleLoader__.load({
           h('h3',null,card.label),h('small',null,card.cost+' 骰'),h('p',null,card.text),
           card.source && h('small',null,card.source.person+' · 「'+card.source.title+'」挑战胜利后获得'),
           card.n>0 && h(React.Fragment,null,h('small',null,'已入组 '+card.count+' · 拥有 '+card.n),
-            h('div',{style:grid},button('移出一张',()=>act({type:'deck',id:card.id,amount:-1}),!card.count),
+            !readOnly && h('div',{style:grid},button('移出一张',()=>act({type:'deck',id:card.id,amount:-1}),!card.count),
               button('加入牌组',()=>act({type:'deck',id:card.id,amount:1}),card.count>=card.n||v.deckSize>=30)),
-            v.deckSize>=30 && card.count<card.n && h('small',null,'牌组已满，先选一张牌移出。'))))
+            !readOnly && v.deckSize>=30 && card.count<card.n && h('small',null,'牌组已满，先选一张牌移出。'))))
+    }
+    function BattleDeck({ ui, gameId }) {
+      const [inventory,setInventory] = React.useState(null)
+      const [error,setError] = React.useState(false)
+      React.useEffect(()=>{
+        if (error) return
+        let active = true
+        ui.callHost('dsh-card-silly-teyvat/deck-view',{gameId}).then(result=>{
+          if (active) setInventory(result)
+        },()=>{ if (active) setError(true) })
+        return ()=>{ active = false }
+      },[ui,gameId,error])
+      if (inventory) return h(Deck,{v:inventory,ui,readOnly:true})
+      return error ? h('p',{role:'alert'},'牌册载入失败。 ',button('重试',()=>setError(false)))
+        : h('p',{role:'status'},'正在打开牌册…')
     }
     function Exchange({ events }) {
       if (!events?.length) return null
@@ -516,7 +531,7 @@ window.__ModuleLoader__.load({
         ...events.map((e,i) => h('div', {key:i, style:{borderInlineStart:'3px solid '+(accents[e.element] || '#b89d74'),paddingInlineStart:8}},
           (e.source ? e.source+' → ' : '')+exchangeText(e))))
     }
-    function Table({ b, ui, act, boardRef, beat, roll, diceArt }) {
+    function Table({ b, ui, act, boardRef, beat, lastEnemy, roll, diceArt }) {
       const [selected, setSelected] = React.useState([]),
         [hand, setHand] = React.useState(null),
         [die, setDie] = React.useState(null),
@@ -548,12 +563,16 @@ window.__ModuleLoader__.load({
       const payment = skill ? skillPayment : c ? cardPayment : []
       const affected = skill?.ok ? (skill.ally ? [who?.id] : skill.affected) : c && !tuning && targetId ? [targetId] : []
       const rolling = b.rolling || b.extraRoll
-      const submit = (action) => {
+      function clearSelection() {
         setSelected([])
         setMove(null)
         setHand(null)
         setDie(null)
         setTuning(false)
+        setTarget('')
+      }
+      const submit = (action) => {
+        clearSelection()
         setPendingPick(null)
         return act(action)
       }
@@ -574,7 +593,7 @@ window.__ModuleLoader__.load({
             })
       )
       const active = allies.find((u) => u.active) || allies[0]
-      const row = (side, name) => h('section',{className:'teyvat-table-row','aria-label':name},
+      const row = (side, name) => h('section',{className:'teyvat-table-row','data-side':side,'aria-label':name},
         h('div',{className:'teyvat-fighters'},...b.units.filter(u=>u.side===side).map(u =>
           h('div', {key:u.id,className:u.active?'teyvat-on-field teyvat-foil':'teyvat-on-field','data-fighter':u.id,'data-active':u.active,
             'data-defeated':u.hp<=0,'data-aim':affected.includes(u.id) ? '' : undefined,'data-casting':beat?.actor===u.id?'':undefined,
@@ -591,10 +610,13 @@ window.__ModuleLoader__.load({
           h('div',{className:'teyvat-match',ref:boardRef,'data-rolling':rolling?'':undefined,'data-review':review?'':undefined},
             h('div',{className:'teyvat-field'},
               row('enemy','对手'),
+              h('div',{className:'teyvat-clash'},
+                h('div',{className:'teyvat-intent',role:'status'},
+                  h('small',null,'对手预告'),h('strong',null,b.intent || b.tactic?.hint || '当前没有行动预告')),
+                (beat || lastEnemy) && h('div',{className:'teyvat-beat','data-side':beat?.side || 'enemy',role:'status'},
+                  h('small',null,beat?.title || '上次对手结算'),
+                  h('strong',null,beat ? beat.text : exchangeText(lastEnemy)))),
               row('party','我方')),
-            h('div',{className:'teyvat-intent',role:'status','data-side':beat?.side},
-              h('small',null,beat?.title || (b.tactic ? '对手意图 · '+b.tactic.label : '对手意图')),
-              h('strong',null,beat?.text || b.intent || b.tactic?.hint || '确认骰子后可查看对手行动。')),
             !rolling && h('div',{className:'teyvat-tray'},h('small',null,tuning?'选一枚骰子':'元素骰 · '+b.dice.length),
               h('div',{className:'teyvat-dice-grid',role:'group','aria-label':'手动选骰'},...dice),
               selected.length > 0 && button('恢复自动选骰', () => setSelected([]))),
@@ -660,7 +682,8 @@ window.__ModuleLoader__.load({
           h('p',null,skill.reason || skill.preview || skill.kind),
           skill.ok && h('small',null,validSkillPayment ? (skillPayment.length ? '消耗 '+skillPayment.map(i=>b.dice[i]+'骰').join('、') : '无需骰子') : '请选择符合费用的元素骰。'),
           skill.ally && h('small',null,'目标 · '+who.label)),
-        h('div',{className:'teyvat-review-actions'},button('确认出招',()=>submit({type:'skill',move,target:skill.ally?who.id:null,dice:skillPayment}),!validSkillPayment,{className:'teyvat-primary'}))) : c ? h('section',{'aria-label':tuning?'元素调和':'手牌预览'},
+        h('div',{className:'teyvat-review-actions'},button('收起',clearSelection),
+          button('确认出招',()=>submit({type:'skill',move,target:skill.ally?who.id:null,dice:skillPayment}),!validSkillPayment,{className:'teyvat-primary'}))) : c ? h('section',{'aria-label':tuning?'元素调和':'手牌预览'},
         c.art && h('img',{className:'teyvat-review-art',alt:'',src:ui.assetUrl('cards/'+c.id+'.webp')}),
         h('div',{className:'teyvat-review-text',role:'status'},h('strong',null,c.label),
           h('p',null,tuning ? '弃置此牌，将所选骰子调成'+active.element+'骰。' : c.text),
@@ -670,6 +693,7 @@ window.__ModuleLoader__.load({
           button('确认调和',()=>submit({type:'tune',index,die:paymentDie}),paymentDie==null,{key:'confirm',className:'teyvat-primary'}),
           button('返回出牌',()=>{setTuning(false);setDie(null)},false,{key:'cancel'})
         ] : [
+          button('收起',clearSelection,false,{key:'cancel'}),
           button('打出'+c.label,()=>submit({type:'card',index,target:targetId || null,dice:cardPayment}),!c.targets.includes(targetId) || cardPayment?.length!==c.cost,{key:'confirm',className:'teyvat-primary'}),
           button('元素调和',()=>{setTuning(true);setSelected([])},!b.tunable?.length,{key:'tune'})
         ])) : null
@@ -1330,6 +1354,7 @@ window.__ModuleLoader__.load({
           ()=>act({type,id}),false,{key:id,'aria-pressed':value===id}))))
       const travel = id => act(travelTo(v,id))
       const deck = id => { setFeaturedCard(id); setPage('牌组') }
+      const showBattle = v?.battle && page!=='牌组'
       function openOnStage(offer) {
         if (stage?.borrow && stage.openPage) {
           return Promise.resolve().then(()=>borrowOffer(stage,offer)).catch(err=>{if(alive.current)setError(err.message)})
@@ -1358,7 +1383,7 @@ window.__ModuleLoader__.load({
       return h(
         'section',
         {className:'teyvat-journey teyvat-workspace','data-native':stage?.close?'':undefined,'data-journal':page==='手记' && !v?.battle?'':undefined,'data-table-setup':page==='牌桌' && !v?.battle?'':undefined,
-          'data-host-close':stagePageId && !stage?.close?'':undefined,'data-battle':v?.battle?'':undefined},
+          'data-host-close':stagePageId && !stage?.close?'':undefined,'data-battle':showBattle?'':undefined},
         h('style',null,`
           .teyvat-invitation{margin-block:12px;padding:14px 16px;border:1px solid #938265;border-left:3px solid #dec794;border-radius:6px;background:linear-gradient(125deg,#263d42,#253141);line-height:1.55}
           .teyvat-invitation header{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;gap:11px;min-height:86px;margin:-14px -16px 12px;padding:12px 16px;border-radius:3px 5px 0 0;border-bottom:1px solid #938265}
@@ -1380,17 +1405,20 @@ window.__ModuleLoader__.load({
               { disabled: busy, style: { border: 0, margin: 0, padding: 0, minWidth: 0 } },
               h('header',{className:'teyvat-workspace-head'},
                 h('div',null,h('small',null,regions[v.region]+' / '+v.location),
-                  h('h2',null,v.battle ? (v.battle.challenge?.title || (v.battle.duel ? '伙伴切磋' : '野外遭遇')) : {旅程:'提瓦特漫游',牌桌:'牌桌设置',伙伴:'同行伙伴',委托:'协会委托',引仙灵:'引仙灵',牌组:'行动牌组',手记:'旅行手记'}[page]),
+                  h('h2',null,showBattle ? (v.battle.challenge?.title || (v.battle.duel ? '伙伴切磋' : '野外遭遇')) : {旅程:'提瓦特漫游',牌桌:'牌桌设置',伙伴:'同行伙伴',委托:'协会委托',引仙灵:'引仙灵',牌组:'行动牌册',手记:'旅行手记'}[page]),
                   h('span',{className:'teyvat-voice','aria-live':'polite'},voiceOn ? caption : '')),
-                v.battle && h('p',{className:'teyvat-round'},'第 '+v.battle.number+' 回合 · '+titleOf(matchRules,v.battle.rules)+' · '+titleOf(difficulties,v.battle.difficulty)),
+                showBattle && h('div',{className:'teyvat-battle-tools'},
+                  h('p',{className:'teyvat-round'},'第 '+v.battle.number+' 回合 · '+titleOf(matchRules,v.battle.rules)+' · '+titleOf(difficulties,v.battle.difficulty)),
+                  button('牌册',()=>deck(''),false,{className:'teyvat-battle-catalogue'})),
                 stage?.close && button(v.battle ? '暂离牌局' : '返回舞台',stage.close,false,{className:'teyvat-workspace-close'})),
-              v.battle
+              showBattle
                 ? h(Table, { key: v.battle.number, ui, b: v.battle, act, boardRef, beat, roll,
+                    lastEnemy:v.exchange?.findLast(event=>event.actorSide==='enemy'),
                     diceArt:Object.keys(bundledDice).length ? bundledDice : diceArt })
                 : h(
                     React.Fragment,
                     null,
-                    page==='牌组' && button('返回牌桌设置',()=>setPage('牌桌')),
+                    page==='牌组' && button(v.battle?'继续牌局':'返回牌桌设置',()=>setPage('牌桌')),
                     offer && h('section',{className:'teyvat-lobby-card teyvat-scene-choices','aria-label':offer.title},
                       h('header',null,offer.portrait && h('img',{alt:'',src:ui.assetUrl('portraits/'+offer.portrait),decoding:'async'}),
                         h('div',null,h('small',null,offer.location),h('h3',null,offer.title))),
@@ -1421,7 +1449,7 @@ window.__ModuleLoader__.load({
                             label+' · '+volumes[key]+'%',
                             h('input',{type:'range',value:volumes[key],min:0,max:100,step:5,onChange:e=>changeVolume(key,e.target.value)})))))),
                     page === '伙伴' && h(Companions,{v,act,ui,fillInput,openWardrobe:stage?.openPage&&(()=>stage.openPage('wardrobe'))}),
-                    page === '牌组' && h(Deck,{v,act,ui,initialCard:featuredCard}),
+                    page === '牌组' && (v.battle ? h(BattleDeck,{ui,gameId}) : h(Deck,{v,act,ui,initialCard:featuredCard})),
                     page === '手记' && h(StoryJournal,{v,act,fillInput,openStory:()=>openOnStage(storyChoices(v)),
                       openRival:event=>openOnStage(rivalEntry(v,event)),ui,openCard:deck,stage,gameId,initialTab:journalTab})
                   ),
@@ -1439,12 +1467,14 @@ window.__ModuleLoader__.load({
       story:cue=> (cue.opening?'开启':'继续')+'主线 · 第七封回执',
       commission:()=> '当地委托'
     }
-    async function roundAction(ui, {gameId,turn}) {
-      const cue = await ui.callHost('dsh-card-silly-teyvat/cue',{gameId,turn})
-      if (!cue || !cueLabels[cue.kind] || (cue.kind==='commission' && !showCommission())) return null
+    async function roundAction(ui, {gameId,turn}, kind) {
+      if (kind==='commission' && !showCommission()) return null
+      const args = {gameId,turn,...(kind ? {kind} : {})}
+      const cue = await ui.callHost('dsh-card-silly-teyvat/cue',args)
+      if (!cue || !cueLabels[cue.kind]) return null
       return {label:cueLabels[cue.kind](cue),run:async ({gameId: currentGame,stage})=>{
         if (currentGame!==gameId || !stage) return
-        const current = await ui.callHost('dsh-card-silly-teyvat/cue',{gameId,turn})
+        const current = await ui.callHost('dsh-card-silly-teyvat/cue',args)
         if (!current || current.textVersion!==cue.textVersion || current.kind!==cue.kind || current.person!==cue.person) return
         if (typeof stage.openPage==='function') {
           if (cue.kind==='duel') return stage.openPage('chapter','duel:'+cue.person)
@@ -1455,7 +1485,10 @@ window.__ModuleLoader__.load({
         const state = await ui.callHost('dsh-card-silly-teyvat/view',{gameId})
         if (state.battle) return
         const fillInput = ui.setInput && (text=>ui.setInput({gameId,text}))
-        const scenes = journeyScenes({ui,gameId,stage,fillInput})
+        const scenes = journeyScenes({ui,gameId,stage,fillInput,resumeOnStage:({tab})=>{
+          stageEntryRequest={gameId,page:'journey',journal:true,tab}
+          stage.openPage('journey')
+        }})
         const invitation = state.invitations.find(scene=>scene.person===cue.person && !scene.away)
         const offer = cue.kind==='story' ? scenes.storyChoices(state)
           : cue.kind==='seelie' ? scenes.seelieEntry(state)
@@ -1476,6 +1509,7 @@ window.__ModuleLoader__.load({
           stage: true,
           stageOnly: true,
           stageSize: 'full',
+          roundAction: args=>roundAction(ui,args,'story'),
           render: ({ gameId, visible, stage, stagePageId }) => visible === false ? null :
             h(Panel,{key:gameId,gameId,ui,stage,stagePageId,openPage:'手记'})
         })
@@ -1499,6 +1533,7 @@ window.__ModuleLoader__.load({
           stage: true,
           stageOnly: true,
           stageSize: 'full',
+          roundAction: args=>roundAction(ui,args,'commission'),
           render: ({ gameId, visible, stage, stagePageId }) => (visible === false ? null : h(Panel, { key: gameId, gameId, ui, stage, stagePageId, openPage:'牌桌',
             duelActor:stage?.section?.startsWith('duel:') ? stage.section.slice(5) : undefined }))
         })

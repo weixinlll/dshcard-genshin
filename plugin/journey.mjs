@@ -252,6 +252,9 @@ function commissionOffer(s) {
   }
   return best
 }
+export function availableCommission(s) {
+  return s.battle ? null : s.commission || commissionOffer(s)
+}
 function finishCommission(s, method) {
   const id = s.commission
   if (id !== s.place || s.commissionReports?.[id]) return
@@ -1019,6 +1022,18 @@ export function battleView(b) {
   )
   return view
 }
+export function deckView(s) {
+  return {
+    bag: Object.entries(s.bag).map(([id, n]) => ({
+      ...cardPresentation(id),
+      n,
+      count: s.deck[id] || 0,
+      fieldFood: fieldFood[id]
+    })),
+    deckSize: total(s.deck)
+  }
+}
+
 export function project(s, story = {}, arrival, memories = [], book, threads = []) {
   const narrative = narrativeState(s,arrival)
   book = currentLetter(s.letter, book)
@@ -1052,7 +1067,7 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
         ...trips.filter(t => t.person === n && t.result).map(t => '同行留物「' + t.item + '」 · ' + t.result),
         ...memories.filter(m=>m.person===n).slice(-3).map(m=>m.fact)] }
   }
-  const commission = s.battle ? null : s.commission || commissionOffer(s)
+  const commission = availableCommission(s)
   const localRivals = s.battle ? [] : localNearby.filter(id=>
     Object.hasOwn(rivalStories,id) && storyDestination(s,id)===s.place).map(id=>{
     const info = rivalStories[id]
@@ -1127,13 +1142,7 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
             return { ...person(n), hp, maxHp }
           }),
           nearby: localResidents.map(person),
-          bag: Object.entries(s.bag).map(([id, n]) => ({
-            ...cardPresentation(id),
-            n,
-            count: s.deck[id] || 0,
-            fieldFood: fieldFood[id]
-          })),
-          deckSize: total(s.deck),
+          ...deckView(s),
           commission: commission
             ? {
                 id: commission,
