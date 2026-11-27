@@ -1,11 +1,12 @@
 import db from './catalog.mjs'
 import starts from './openings.mjs'
+import {roamOpening} from './roaming.mjs'
 import art from './art.mjs'
 import * as rules from './rules.mjs'
 import { invitations, invitationView, advanceInvitation } from './invitations.mjs'
 import { outings, outingView, advanceOuting } from './outings.mjs'
-import { courts, courtView, playCourt, courtMemories, courtQuestion } from './seelie.mjs'
 import {letterScene,letterPerformance,letterProgress,currentLetter,advanceLetter} from './letters.mjs'
+import {advanceCampaign,campaignDestination,campaignTrial,campaignView,startCampaign} from './campaign.mjs'
 import {pairs} from './threads.mjs'
 import {buildRivalStories,rivalCards,rivalKit,rivalStyles} from './rivals.mjs'
 
@@ -65,12 +66,23 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 const label = (key) => people[key]?.label || labels[key]
 export const placeName = id => places[id]?.label
 export const personName = label
+export const localRegion = id => places[id]?.region
+export const roamingResidents = id => places[id].residents.filter(person=>!people[person]?.enemy).map(label)
 export function narrativeState(s,arrival) {
   return arrival && arrival.from===s.place && arrival.revision===(s.travelRevision || 0) &&
     arrival.id!==s.place && places[arrival.id] ? {...s, place:arrival.id, scene:null} : s
 }
 export const companionTrust = (s,n) => s.trust[n] ?? people[n]?.ties?.[s.party[0]] ?? 0
 export const findPlace = (name) => Object.keys(places).find((k) => places[k].label === name)
+export function roamingLocations(id, input) {
+  const origin = places[id]
+  const distance = place => Math.hypot(place.waypoint.x - origin.waypoint.x, place.waypoint.y - origin.waypoint.y)
+  const locations = Object.values(places)
+  const local = locations.filter(place=>place!==origin && place.region===origin.region && place.waypoint && origin.waypoint)
+    .sort((a,b)=>distance(a)-distance(b)).slice(0,8)
+  const mentioned = locations.filter(place=>place.label?.length>=2 && input?.includes(place.label)).slice(0,8)
+  return [...new Set([...mentioned,...local].map(place=>place.label))]
+}
 const card = (id) => labels[rules.CARD_DEFS[id].name] || rules.CARD_DEFS[id].name
 const cardPresentation = id => {
   const item = rules.CARD_DEFS[id]
@@ -108,6 +120,9 @@ const nearby = (s) => [...s.party.slice(1), ...residents(s)]
 const hearts = (s, n, story) =>
   Math.max(0, Math.min(5, Math.round((companionTrust(s,n) + (story[n] || 0)) * 10) / 10))
 export const companions = (s) => nearby(s).map((id) => ({ id, label: label(id) }))
+export function roamingDuelOpponent(name) {
+  return Object.keys(people).find(id=>!people[id].enemy && !isTwin(id) && label(id)===name)
+}
 const firstRivalPlace = new Map()
 for (const [place,info] of Object.entries(places)) {
   for (const id of info.residents) if (!firstRivalPlace.has(id) || people[id]?.home===place) firstRivalPlace.set(id,place)
@@ -160,10 +175,10 @@ export function normalizeSceneCondition({place, characters, trust} = {}) {
   requireThat(Number.isFinite(trust) && trust >= 0 && trust <= 5, '信赖要求须在 0 到 5 之间。')
   return {place:place || '',characters:[...new Set(ids)],trust:Math.round(trust*10)/10}
 }
-export function sceneConditionHolds(s, story, scene, rule) {
+export function sceneConditionHolds(s, story, scene, rule, cast) {
   if (rule.place && rule.place !== s.place) return false
   if (!rule.trust && !rule.characters.length) return true
-  const present = new Set([s.party[0],...nearby(s)])
+  const present = new Set(cast ? [...s.party.slice(1),...cast] : [s.party[0],...nearby(s)])
   return rule.characters.every(id=>present.has(id)) &&
     (!rule.trust || (present.has(scene.owner) && hearts(s,scene.owner,story) >= rule.trust))
 }
@@ -255,26 +270,44 @@ function commissionOffer(s) {
 export function availableCommission(s) {
   return s.battle ? null : s.commission || commissionOffer(s)
 }
+export function commissionPrompt(s) {
+  if (s.battle) return ''
+  if (s.commission!==s.place) {
+    const receipt = s.commissionReceipt
+    if (receipt?.id!==s.place) return ''
+    const result = receipt.method==='patrol' ? '巡查战斗已获胜。' : '提交的见闻：'+s.fieldNotes[s.place]+'。'
+    return '\n【协会委托已交付】'+result+'已收到「'+card(receipt.reward)+'」。只在玩家提起或结果影响眼前时接着演。'
+  }
+  if (s.commissionCard) return '\n【协会寻牌】你们已到达约定地点，正核实当地对手的行踪。牌局战果和报酬由舞台判定。'
+  const details = investigation(s.place)
+  const clue = details[s.commissionClue]
+  return '\n【协会见闻委托】'+details.lead+(clue ? '已经查明：'+clue[1] : '')+
+    '从玩家正在查看的物件、地形或交谈对象接戏。可以跟随玩家的办法调查、求助、避开危险或离开。跟进眼前的选择，留出接话余地。登记线索、战果和报酬由舞台实际操作结算。'
+}
+const commissionRewards = {patrol:'minty-rolls',tracks:'lotus-crisp',signpost:'sweet-madame'}
 function finishCommission(s, method) {
   const id = s.commission
   if (id !== s.place || s.commissionReports?.[id]) return
   s.commissionReports ||= {}
   s.commissionReports[id] = method
   delete s.commission
+  const reward = s.commissionCard || commissionRewards[method==='patrol' ? 'patrol' : s.commissionClue] || 'sweet-madame'
   delete s.commissionClue
-  const reward = s.commissionCard || 'sweet-madame'
   delete s.commissionCard
   s.bag[reward] = (s.bag[reward] || 0) + 1
+  s.commissionReceipt = {id,method,reward}
   note(s, (method === 'patrol' ? '巡查' : '见闻') + '委托完成，获得「' + card(reward) + '」。')
 }
 export function authoredOpening(greeting) {
   const message = greeting?.trim()
+  if (message?.startsWith(roamOpening.text.split('\n')[0])) return roamOpening
   return message ? starts.find(s => s.text === message || s.legacyText === message || s.previousText === message) : undefined
 }
 export function initial(greeting) {
   const start = authoredOpening(greeting) || starts[0]
   return {
     version: 1,
+    ...(start===roamOpening ? {roaming:true} : {}),
     revision: 0,
     place: start.place,
     visits: { [start.place]: 1 },
@@ -344,12 +377,16 @@ function rollForTable(state) {
   }
   return roll
 }
-function begin(s, n, duel, training=false, challenge) {
+function begin(s, n, duel, training=false, challenge, trial) {
   requireThat(total(s.deck) > 0, '请先在牌组中加入行动牌。')
-  const party = duel ? [s.party[0]] : s.party
+  const party = trial
+    ? [s.campaign.role==='guide' ? null : s.campaign.role,trial.companion].filter(Boolean)
+    : duel ? [s.party[0]] : s.party
+  if (trial && !party.length) party.push('Lumine')
   const units = [...party.map((n) => unit(s, n, 'party')), unit(s, n, 'enemy', duel)]
-  if (duel) units[0].hp = units[0].maxHp
+  if (duel) for (const u of units.slice(0,-1)) u.hp = u.maxHp
   const foe = units.at(-1)
+  if (trial) foe.hp = foe.maxHp = Math.max(1,Math.round(trial.hp*(rules.DIFFICULTY[s.difficulty]?.hp || 1)))
   const style = !training && rivalStyles[n]
   if (style) foe.kit = rivalKit(foe.kit,style)
   if (challenge) {
@@ -374,7 +411,8 @@ function begin(s, n, duel, training=false, challenge) {
     active: {},
     difficulty,
     enemyActions: training ? 1 : duel ? Math.max(1,(challenge ? rivalStories[challenge.id].actions : 2)+({easy:-1,normal:0,hard:1}[difficulty] || 0)) : 2,
-    ...(challenge ? {challenge} : {})
+    ...(challenge ? {challenge} : {}),
+    ...(trial ? {campaignTrial:trial.id} : {})
   }
   const draw = rules.drawCards(rules.deckFrom(s.deck), rules.HAND_START)
   s.battle = { state, hand: draw.drawn, deck: draw.deck, first: 'party', roll: rollForTable(state) }
@@ -398,12 +436,18 @@ function arrive(s, id) {
   )
   s.scene = scenes.length ? scenes[count % scenes.length] : null
 }
+function enterCampaignScene(s) {
+  const id = campaignDestination(s.campaign)
+  if (id && id!==s.place && Object.hasOwn(places,id)) arrive(s,id)
+}
 function travel(s, id, onFoot, guided = false) {
   const place = Object.hasOwn(places, id) && places[id]
   requireThat(place && s.place !== id, '请选择其他目的地。')
   const known = Object.hasOwn(visits(s), id)
   requireThat(onFoot || known, '这处传送锚点还未开启，请先踏查。')
   arrive(s, id)
+  if (s.campaign?.next && !s.campaign.paused && id!==campaignDestination(s.campaign))
+    s.campaign = {...s.campaign,paused:true}
   note(s, known ? '抵达' + place.label + '。' : '抵达' + place.label + '，已开启传送锚点。')
   if (place.statue) {
     s.hp = {}
@@ -416,7 +460,6 @@ function travel(s, id, onFoot, guided = false) {
 function letterEvidence(s) {
   const inviting = ['Klee','Diona','Nahida'].find(id=>s.invitations?.[id]?.first)
   return [
-    s.lastCourt && {kind:'seelie', label:'石座旁的旧路', fact:'你们曾循着仙灵走过被遗忘的小路。禾禾决定把能辨认的地标也标在抄录图上。'},
     Object.keys(s.commissionReports || {}).length > 0 && {kind:'commission', label:'协会的沿途见闻', fact:'你们拿出已经交付的调查见闻，给回执补上沿途可复核的路标。'},
     (s.lakePractice || s.mondstadtChampion) && {kind:'duel', label:'牌桌旁的记号', fact:'你们沿用牌桌上区分留牌和弃牌的办法，用两种记号区分留座与空账。'},
     inviting && {kind:'outing', label:'和'+label(inviting)+'的约定', fact:'你们想起和'+label(inviting)+'共同留下的记号，决定让下一位旅人也能找到约定的位置。'}
@@ -450,7 +493,7 @@ export function rivalMapEvents(s) {
       active:saved?.choice!==undefined,complete:rivalEndings(saved).length===event.choices.length}]
   })
 }
-function outside(s, a, story, narratedBook) {
+function outside(s, a, story, narratedBook, campaignNote) {
   const here = places[s.place]
   switch (a.type) {
     case 'rival-route': {
@@ -472,6 +515,31 @@ function outside(s, a, story, narratedBook) {
       }
       requireThat(saved?.choice !== undefined, '请先在舞台选定这局牌的起手办法。')
       return begin(s,a.id,true,s.battleRules==='training',{id:a.id,choice:saved.choice})
+    }
+    case 'campaign-start': {
+      const book = startCampaign(a.role,a.id)
+      requireThat(book && !s.campaign, '请选择身份与起始章节。')
+      s.campaign = book
+      enterCampaignScene(s)
+      return
+    }
+    case 'campaign-focus': {
+      requireThat(s.campaign?.next && typeof a.paused === 'boolean', '当前没有可继续的编年剧情。')
+      s.campaign = {...s.campaign,paused:a.paused}
+      if (!a.paused) enterCampaignScene(s)
+      return
+    }
+    case 'campaign-advance': {
+      const book = advanceCampaign(s.campaign,a.id,a.choice,campaignNote,a.note)
+      requireThat(book, '请选择当前剧情中的行动。手写见闻须为 1 至 100 字。')
+      s.campaign = book
+      enterCampaignScene(s)
+      return note(s,'循迹提瓦特 · '+book.entries.at(-1).fact)
+    }
+    case 'campaign-battle': {
+      const trial = campaignTrial(s.campaign)
+      requireThat(trial?.id && trial.id===a.id && !s.campaign.paused && s.campaign.trial?.outcome!=='won', '当前剧情没有可打的演绎牌局。')
+      return begin(s,trial.enemy,true,trial.id==='scout' || s.battleRules==='training',undefined,trial)
     }
     case 'letter-route': {
       const book = currentLetter(s.letter, narratedBook)
@@ -496,11 +564,6 @@ function outside(s, a, story, narratedBook) {
       requireThat(extra?.here && !book.postscript, '请前往尾声地点。这段见闻只记录一次。')
       s.letter = {...book,postscript:true}
       return note(s, '回执尾声 · '+extra.name+'。'+extra.text)
-    }
-    case 'court': {
-      const route = playCourt(s, a)
-      if (route) note(s, '仙灵沿「' + route + '」归庭。')
-      return
     }
     case 'outing': {
       requireThat(Object.hasOwn(outings, a.person), '请选择已约好的伙伴。')
@@ -537,6 +600,9 @@ function outside(s, a, story, narratedBook) {
       delete s.commissionCard
       delete s.commissionClue
       return note(s, '已放回这份旅行委托。')
+    case 'travel-commission':
+      requireThat(s.commission && s.commission===a.id, '请选择当前委托的地点。')
+      return travel(s,a.id,true,true)
     case 'inspect-commission':
       requireThat(s.commission === s.place && !s.commissionCard, '请先抵达见闻委托现场。')
       requireThat(['tracks','signpost'].includes(a.id), '请查看现场的途经痕迹或路标。')
@@ -627,6 +693,9 @@ function outside(s, a, story, narratedBook) {
     case 'duel':
       requireThat(nearby(s).includes(a.id), '切磋对象须在场。')
       return begin(s, a.id, true, a.training ?? (s.battleRules === 'training'))
+    case 'roaming-duel':
+      requireThat(s.roaming && Object.hasOwn(people,a.id) && !people[a.id].enemy, '当前没有这位牌友。')
+      return begin(s,a.id,true,s.battleRules==='training')
     case 'encounter':
       requireThat(opponents(s).length, '此处没有可交战的对手。')
       return begin(s, pick(opponents(s)), false, s.battleRules === 'training')
@@ -669,6 +738,19 @@ function summarize(s, r) {
   }
   r.timeline = []
 }
+function finishCampaignTrial(s, sceneId, won) {
+  const trial = campaignTrial(s.campaign)
+  if (trial?.id === sceneId) {
+    s.campaign = {...s.campaign,trial:{id:trial.id,outcome:won ? 'won' : 'lost'}}
+    if (won) {
+      s.bag[trial.reward] = (s.bag[trial.reward] || 0) + 1
+      note(s,'「'+trial.title+'」完成，获得「'+card(trial.reward)+'」。')
+    } else note(s,'已退出「'+trial.title+'」。可以重试或继续剧情。')
+  }
+  s.lastBattleWon = won
+  s.battle = null
+}
+
 function next(s, r) {
   while (!r.over && !r.needsActive && !r.pendingChoice && r.phase === 'action' && r.turn === 'enemy')
     rules.enemyTurn(r)
@@ -679,16 +761,24 @@ function next(s, r) {
     s.battle = { round: r }
     return
   }
+  const round = r.state.round
   const result = rules.finishRound(r)
   if (!r.over) {
     s.battle = { state: r.state, hand: r.hand, deck: r.deck, first: result.first, roll: rollForTable(r.state) }
     return
   }
   const foes = r.state.units.filter((u) => u.side === 'enemy')
+  if (r.state.campaignTrial) return finishCampaignTrial(s,r.state.campaignTrial,Boolean(result.victory))
   if (!r.state.duel) for (const u of r.state.units.filter((u) => u.side === 'party')) s.hp[u.card] = u.hp
   if (r.state.duel) {
     const rival = foes[0]?.card
-    s.lastDuel = { rival, won: Boolean(result.victory), place: s.place }
+    const defeatedSide = result.victory ? 'enemy' : 'party'
+    const finalHit = !result.fled && s.exchange.findLast(event=>
+      event.side===defeatedSide && event.hpAfter===0 && event.amount>0 && !event.heal && !event.ward)
+    s.lastDuel = { rival, won: Boolean(result.victory), place: s.place,
+      outcome: result.victory ? 'won' : result.fled ? 'fled' : 'lost', round,
+      ...(finalHit ? {finalHit:{target:finalHit.target,amount:finalHit.amount,
+        element:finalHit.element,reaction:finalHit.reaction,source:finalHit.source}} : {}) }
     if (!result.fled && rival === 'Klee' && s.place === START) s.lakePractice = true
     if (result.victory && rival === 'Diona' && s.place === 'starter-the-cat-s-tail' && s.lakePractice) s.mondstadtChampion = true
     if (r.state.challenge) {
@@ -735,6 +825,8 @@ function next(s, r) {
 }
 function fight(s, a) {
   const b = s.battle
+  const trial = (b.state || b.round?.state)?.campaignTrial
+  if (a.type==='campaign-withdraw' && trial) return finishCampaignTrial(s,trial,false)
   if (b.roll) {
     if (a.type === 'redraw-opening') {
       requireThat(b.state.round===1 && !b.openingRedrawn && !b.roll.rerolls, '起手只能更换一次，请在重投前选择。')
@@ -793,7 +885,7 @@ function fight(s, a) {
   requireThat(!result || result.ok, '行动未生效，请检查所选骰子的数量、元素和目标。')
   next(s, r)
 }
-export function act(s, a, story = {}, book) {
+export function act(s, a, story = {}, book, campaignNote) {
   if (a.type === 'map-marker') { mapMarker(s,a); s.revision++; return }
   if (a.type === 'cg-condition') { (s.cgConditions ||= {})[a.id] = a.rule; s.revision++; return }
   s.exchange = []
@@ -809,7 +901,7 @@ export function act(s, a, story = {}, book) {
       fight(s, { type: 'auto' })
     }
   } else if (s.battle) fight(s, a)
-  else outside(s, a, story, book)
+  else outside(s, a, story, book, campaignNote)
   s.revision++
 }
 export function description(s, story = {}, memories = []) {
@@ -829,22 +921,6 @@ export function description(s, story = {}, memories = []) {
   for (const id of [...presentIds].slice(0,6)) {
     const ties = Object.entries(people[id].ties || {}).filter(([other])=>known.has(other))
     if (ties.length) facts.push(label(id)+'对在场熟人的原作初始信赖：'+ties.map(([other,value])=>label(other)+' '+value+'/5').join('、')+'。结合具体往来演绎。')
-  }
-  for (const place of new Set([s.place, s.lastCourt])) {
-    for (const memory of courtMemories(s, place)) {
-      if (place === s.place || memory.party.some(id => presentIds.has(id)))
-        facts.push('仙灵见闻（当时同行：' + memory.party.map(label).join('、') + '）：' + memory.fact)
-    }
-  }
-  const localCourt = s.courts?.[s.place]
-  const question = courtQuestion(s)
-  if (question && !localCourt.found[localCourt.finish].answer)
-    facts.push(label(courts[s.place].partner) + '看到仙灵归庭后想知道：「' + question + '」若玩家已在聊天中回答，接着玩家的话继续。')
-  if (localCourt && localCourt.finish === undefined) {
-    const court = courts[s.place]
-    facts.push('正在引路的仙灵：' + court.scene + ' 现在亮着的灯：' +
-      (court.lamps.filter((_,i) => localCourt.lamps & (1 << i)).join('、') || '无') + '。' +
-      (localCourt.helped ? court.reply : ''))
   }
   for (const [id, invitation] of Object.entries(invitations)) {
     if (!presentIds.has(id)) continue
@@ -916,6 +992,7 @@ export function battleView(b) {
     difficulty: state.difficulty || 'normal',
     rules: state.training ? 'training' : 'standard',
     duel: Boolean(state.duel),
+    campaignTrial: state.campaignTrial,
     units,
     dice: (b.roll?.dice || r.dice).map((d) => elements[d.face]),
     rolling: !!b.roll,
@@ -1034,14 +1111,13 @@ export function deckView(s) {
   }
 }
 
-export function project(s, story = {}, arrival, memories = [], book, threads = []) {
+export function project(s, story = {}, arrival, memories = [], book, threads = [], campaignNote) {
   const narrative = narrativeState(s,arrival)
   book = currentLetter(s.letter, book)
   const chapter = letterScene(book,s.place), performance = letterPerformance(chapter)
   const localResidents = residents(s)
   const localNearby = [...s.party.slice(1), ...localResidents]
   const narrativeNearby = narrative === s ? localNearby : nearby(narrative)
-  const courtFacts = s.battle ? [] : Object.keys(s.courts || {}).flatMap(id=>courtMemories(s,id))
   const face = t => {
     const here=narrativeNearby.includes(t.who)
     const waypoint=s.waiting[t.who] || people[t.who]?.home
@@ -1063,7 +1139,6 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
       tactic:rivalStyles[n]?.label,
       localLead:localLead(s,n),
       memories: [...(keepsake ? [keepsake.memory, ...(record.answer ? ['旅行者留下的话：'+record.answer] : [])] : []),
-        ...courtFacts.filter(m => m.party.includes(n)).map(m => m.fact),
         ...trips.filter(t => t.person === n && t.result).map(t => '同行留物「' + t.item + '」 · ' + t.result),
         ...memories.filter(m=>m.person===n).slice(-3).map(m=>m.fact)] }
   }
@@ -1092,6 +1167,7 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
     region: places[s.place].region,
     log: s.log,
     trips,
+    campaign:campaignView(s.campaign,campaignNote,placeName,card),
     chronicle:{chapter:chapter.chapter, destination:chapter.place, destinationLabel:placeName(chapter.place),
       opening:!book, here:chapter.here, goal:chapter.goal, ending:chapter.title, legacy:chapter.legacy,
       postscript:chapter.postscript && {name:chapter.postscript.name, place:chapter.postscript.place,
@@ -1105,15 +1181,12 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
     threads:threads.map(face),
     exchange: s.exchange || [],
     lastBattleWon: s.lastBattleWon,
+    roamingDuel: s.roamingDuel,
+    lastDuel: s.roaming && s.lastDuel ? {...s.lastDuel,label:label(s.lastDuel.rival)} : undefined,
     ...(s.battle
-      ? { battle: battleView(s.battle) }
+      ? { battle: {...battleView(s.battle),commission:s.commission===s.place || undefined} }
       : {
           localRivals,
-          court:courtView(s,id => ({rewardName:card(id), effect:labels[rules.CARD_DEFS[id].text], art:cardArt.has(id)})),
-          courtPlaces:Object.keys(courts).map(id => ({
-            id, label:places[id].label, found:Object.keys(s.courts?.[id]?.found || {}).length,
-            total:courts[id].routes.length
-          })),
           invitations: Object.entries(invitations).flatMap(([id, story]) => {
             if (!localNearby.includes(id)) return []
             const record = s.invitations?.[id]
@@ -1149,10 +1222,14 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
                 label: places[commission].label,
                 active: Boolean(s.commission),
                 clue: s.commissionClue,
-                ...(s.commissionCard ? { reward: card(s.commissionCard) } : { investigation:investigation(commission) })
+                ...(s.commissionCard ? { reward: card(s.commissionCard) } : {
+                  investigation:investigation(commission),
+                  rewards:Object.fromEntries(Object.entries(commissionRewards).map(([mode,id])=>[mode,card(id)]))
+                })
               }
             : null,
           surveyed: Object.keys(s.commissionReports || {}),
+          commissionReceipt: s.commissionReceipt?.id===s.place ? s.commissionReceipt : undefined,
           reports: Object.keys(s.commissionReports || {}).length,
           fieldNotes: Object.entries(s.fieldNotes || {}).map(([id, words]) => ({location: places[id].label, words})),
           battle: null

@@ -1,6 +1,8 @@
 import { playExchange, exchangeText, playCardFlight, stopTableEffects, tossDice } from '../table-fx.mjs'
 import { createTableAudio, readTableVolumes, readVoiceEnabled, writeVoiceEnabled, tableCue, writeTableVolumes } from '../table-audio.mjs'
-import journeyCss, {seelieCss} from './journey-style.mjs'
+import journeyCss from './journey-style.mjs'
+import plotJournalCss from './plot-journal-style.mjs'
+import {plotPerformanceElement} from './plot-performance.mjs'
 
 window.__ModuleLoader__.load({
   id: 'dsh-card-silly-teyvat',
@@ -43,6 +45,9 @@ window.__ModuleLoader__.load({
     }
     const bundledDice = __TEYVAT_TABLE_DICE__
     const locationMusic = __TEYVAT_LOCATION_MUSIC__
+    const campaignPackId = __TEYVAT_CAMPAIGN_PACK_ID__
+    const backdropHashes = __TEYVAT_BACKDROP_HASHES__
+    const figureStills = __TEYVAT_FIGURE_STILLS__
     const sceneAt = state => ({background:state.place,music:locationMusic[state.place],actors:state.stageActors})
     const travelTo = (state,id) => ({type:state.visited?.includes(id)?'travel':'explore',id})
     function stageLines(text, speaker, emotion) {
@@ -54,6 +59,38 @@ window.__ModuleLoader__.load({
     }
     const button = (title, fn, disabled = false, props = {}) =>
       h('button', { type: 'button', disabled, onClick: fn, ...props }, title)
+    function packImageUrl(hash) {
+      if (!campaignPackId || !hash) return ''
+      const query = new URLSearchParams({v:'2',packId:campaignPackId,hash,size:'1024'})
+      return '/api/dsh-asset-library/v2/thumbnail?'+query
+    }
+    const backdropUrl = place => packImageUrl(backdropHashes[place])
+    const sceneBackdropUrl = offer => backdropUrl(offer.scene?.background.assetId || offer.background)
+    function SceneBackdrop({src,hidden,onLoad}) {
+      if (!src) return null
+      return h('img',{className:'teyvat-scene-backdrop',alt:'',src,hidden,onLoad,fetchPriority:'high',
+        decoding:'async',onError:event=>{event.currentTarget.hidden=true}})
+    }
+    function ReaderBackdrop({offer,speaker}) {
+      const src = sceneBackdropUrl(offer)
+      const [visible,setVisible] = React.useState('')
+      const layers = visible && visible!==src ? [visible,src] : [src]
+      const cast = [...new Set(offer.cast)].filter(name=>Object.hasOwn(figureStills,name)).slice(0,4)
+      return h('div',{className:'teyvat-reader-backdrop','aria-hidden':true},
+        ...layers.filter(Boolean).map(url=>h(SceneBackdrop,{key:url,src:url,hidden:Boolean(visible && url!==visible),
+          onLoad:async event=>{
+            const image = event.currentTarget
+            try { await image.decode() } catch { return }
+            if (image.isConnected && url===src) setVisible(url)
+          }})),
+        cast.length>0 && h('div',{className:'teyvat-reader-cast'},...cast.map(name=>{
+          const {hash,height,elevation} = figureStills[name]
+          return h('img',{key:name,alt:'',src:packImageUrl(hash),decoding:'async',
+            'data-speaking':speaker===name ? '' : undefined,
+            style:{height:height+'%',bottom:elevation+'%'},
+            onError:event=>{event.currentTarget.hidden=true}})
+        })))
+    }
     function cardFace(ui,item,detail=false) {
       if (item.art) return h('img',{alt:'',src:ui.assetUrl('cards/'+item.id+'.webp'),
         loading:detail?undefined:'lazy',decoding:'async'})
@@ -297,11 +334,21 @@ window.__ModuleLoader__.load({
                 current.available && button('直接切磋',()=>openRival({...current,practice:true})),
                 !current.available && h('p',null,'切换扮演者后可邀这位牌手赴约。'))))))
     }
-    function StoryJournal({v,act,fillInput,openStory,openRival,ui,openCard,stage,gameId,initialTab}) {
+    function CampaignNote({scene,act}) {
+      const [note,setNote] = React.useState('')
+      return disclosure('手写见闻并推进',h('form',{onSubmit:event=>{
+        event.preventDefault()
+        if (note.trim()) void act({type:'campaign-advance',id:scene.id,choice:'free',note})
+      }},
+        h('label',null,'这一段发生了什么？',h('textarea',{value:note,maxLength:100,rows:2,
+          onChange:event=>setNote(event.target.value)})),
+        h('button',{type:'submit',disabled:!note.trim()},'记入手记，进入下一段')))
+    }
+    function StoryJournal({v,act,fillInput,openCampaign,openStory,openRival,ui,stage,gameId,initialTab}) {
       const c=v.chronicle
       const [tab,setTab] = React.useState(initialTab || '主线')
       const [cover,setCover] = React.useState(null)
-      const tabs=['主线','伙伴故事','牌手见闻','旅行记录']
+      const tabs=['主线','第七封回执','伙伴故事','牌手见闻','旅行记录']
       const coverPlace = c.destination || c.postscript?.place || v.place
       React.useEffect(()=>{
         if (!stage?.asset) return
@@ -323,17 +370,25 @@ window.__ModuleLoader__.load({
       }
       return h('section',{className:'teyvat-journal','aria-label':'任务与见闻'},
         h('nav',{'aria-label':'手记分类'},...tabs.map(title=>button(title,()=>setTab(title),false,{key:title,'aria-pressed':tab===title}))),
-        tab==='主线' ? h('div',{className:'teyvat-journal-spread'},
-          h('aside',null,h('h3',null,'第七封回执'),h('ol',{'aria-label':'主线进度'},...c.chapters.map(chapter=>
+        tab==='主线' ? h('article',{className:'teyvat-journal-paper'},
+          h('header',null,h('h3',null,'循迹提瓦特')),
+          h('p',null,v.campaign.scene ? [v.campaign.scene.label,v.campaign.scene.actLabel,v.campaign.scene.title].join(' · ') :
+            v.campaign.finished ? '已抵达当前旅程终点' : '选择身份和起始章节，沿提瓦特的编年展开旅途。'),
+          !v.campaign.finished && button(v.campaign.role?'继续编年旅程':'开始编年旅程',openCampaign),
+          v.campaign.scene && !v.campaign.paused && !v.campaign.scene.routeRequired && h(CampaignNote,{key:v.campaign.scene.id,scene:v.campaign.scene,act}),
+          v.campaign.entries.length>0 && disclosure('沿途足迹',h('ol',null,...v.campaign.entries.map(entry=>
+            h('li',{key:entry.id},h('strong',null,[entry.act,entry.title].filter(Boolean).join(' · ')),h('p',null,entry.fact))))))
+        : tab==='第七封回执' ? h('div',{className:'teyvat-journal-spread'},
+          h('aside',null,h('h3',null,'第七封回执'),h('ol',{'aria-label':'回执进度'},...c.chapters.map(chapter=>
             h('li',{key:chapter.label,'data-status':chapter.status,'aria-current':chapter.status==='active'?'step':undefined},
               h('span',null,chapter.label),
               h('small',null,{done:'已完成',active:'当前',locked:'未解锁'}[chapter.status]))))),
           h('article',{className:'teyvat-journal-paper'},
             cover?.place===coverPlace && h('img',{className:'teyvat-journal-cover',src:cover.url,alt:''}),
-            h('header',null,h('small',null,c.ending?'主线已完成':c.destinationLabel),h('h3',null,c.ending || c.chapter)),
+            h('header',null,h('small',null,c.ending?'支线已完成':c.destinationLabel),h('h3',null,c.ending || c.chapter)),
             c.opening && h('p',null,'一张七孔蓝纸，一笔没人肯认的车费。学徒邮差禾禾在等你帮她查清，第七个座位究竟留给了谁。'),
             h('p',{className:'teyvat-journal-objective'},c.legacy || c.goal),
-            !c.ending && button(c.opening && c.here?'在舞台开始主线':c.here?'在舞台继续主线':'跟随线索前往'+c.destinationLabel,openStory,false,{className:'teyvat-journal-continue'}),
+            !c.ending && button(c.here?'在舞台查看回执':'跟随线索前往'+c.destinationLabel,openStory,false,{className:'teyvat-journal-continue'}),
             c.postscript && !c.postscript.seen && button('在'+c.postscript.location+'查看尾声',openStory,false,{className:'teyvat-journal-continue'}),
             c.postscript?.seen && disclosure('尾声 · '+c.postscript.name,h('p',null,c.postscript.text)),
             c.entries.length>0 && disclosure('已取得的线索',h('ol',null,...c.entries.map(e=>h('li',{key:e.key},e.fact))))))
@@ -349,9 +404,8 @@ window.__ModuleLoader__.load({
             t.answer && h('p',null,'当初留下的话：「'+t.answer+'」'))),
           v.fieldNotes?.length>0 && h('dl',null,...v.fieldNotes.map(n=>h(React.Fragment,{key:n.location},
             h('dt',null,n.location),h('dd',null,n.words)))),
-          v.court?.finished && disclosure('仙灵归庭',h(Seelie,{v,act,ui,fillInput,openCard})),
           v.log.length ? h('ol',null,...v.log.slice(-8).reverse().map((item,i)=>h('li',{key:i},item)))
-            : h('p',null,'完成当地委托、引仙灵或与伙伴赴约后，旅途的见闻会记在这里。')))
+            : h('p',null,'完成当地委托或与伙伴赴约后，旅途的见闻会记在这里。')))
     }
     function Companions({ v, act, ui, openWardrobe, fillInput }) {
       const [selected,setSelected] = React.useState(null)
@@ -421,50 +475,6 @@ window.__ModuleLoader__.load({
         scene.endings.length > 0 && disclosure('邀约留念 · '+scene.endings.length+'/2',
           h('ul',null,...scene.endings.map(e=>h('li',{key:e},e))),
           scene.options.some(o=>o.action==='revisit') && button('从分歧处重温',()=>respond('revisit'))))
-    }
-    function Seelie({ v, act, ui, openCard, offer, fillInput }) {
-      const court = v.court
-      const [words,setWords] = React.useState('')
-      const dispatch = (move,index) => act({type:'court', place:v.place, move, index})
-      const otherCourts = h('div', {style:grid}, ...v.courtPlaces.filter(p => p.id !== v.place).map(p =>
-        button(p.label+' · '+p.found+'/'+p.total, () => act(travelTo(v,p.id)), false, {key:p.id})))
-      if (!court) return group('仙灵之庭', h('p',null,'选一处去看看。每座庭都有两条光路，第一次走通各有一张牌。'), otherCourts)
-      const result = court.routes.find(r => r.result)
-      const directions = court.lamps.map(l => l.name).join('、')
-      return h('section',{className:'seelie-court','aria-label':court.title},
-        h('div',{className:'seelie-land'},
-          h('div', {className:'seelie-heading'}, h('small',null, v.location+' · 仙灵之庭'), h('h3',null,court.title)),
-          h('div',{className:'seelie-lamps','aria-label':'三盏石灯'}, ...court.lamps.map((l,i) =>
-            button(h(React.Fragment,null,h('i',{'aria-hidden':true}),h('span',null,l.name),h('small',null,l.lit?'已亮':'未亮')),
-              ()=>dispatch('touch',i),court.finished,{key:l.name,'aria-label':l.name+'灯，'+(l.lit?'已亮':'未亮'),'aria-pressed':l.lit})))),
-        h('div',{className:'seelie-body'},
-          result ? h(React.Fragment,null,
-            h('h4',null,result.title),h('p',null,result.result),h('p',{role:'status'},court.feedback),
-            result.question && h('div',{className:'seelie-talk'},h('strong',null,v.party.find(p=>p.id===court.partner).label),
-              h('p',null,'「'+result.question+'」'),result.answer ? h('p',null,'你说：「'+result.answer+'」') :
-                h('form',{onSubmit:e=>{e.preventDefault();if(words.trim())act({type:'court',place:v.place,move:'answer',words})}},
-                  h('label',null,'你想怎么回答？（可选）',h('input',{maxLength:100,value:words,onChange:e=>setWords(e.target.value)})),
-                  h('button',{type:'submit',disabled:!words.trim()},'留下回答'))),
-            openCard && button('在牌组查看「'+result.rewardName+'」',()=>openCard(result.reward)),
-            result.question && fillInput && button('回舞台作答',()=>fillInput('引仙灵归庭后，我想回答伙伴刚才的问题：「'+result.question+'」')))
-          : court.trail ? h(React.Fragment,null,h('p',null,'仙灵正在光路前方等你。'),
-            ...court.trail.directions.map((direction,index)=>button(direction,()=>dispatch('follow',index),false,{key:index})))
-          : h(React.Fragment,null,
-            h('p',null,court.scene),
-            h('p',{className:'seelie-rule'},'点石灯会翻转它和紧邻的灯。照着想走的那条路配出亮暗，再引仙灵过去。'),
-            h('div',{className:'seelie-paths'},...court.routes.map((r,i) =>
-              h('div',{key:r.title,className:r.ready?'ready':''},
-                h('strong',null,r.title),h('p',null,r.intent),
-                h('div',{className:'seelie-pattern','aria-label':directions+'从左到右'},...r.lights.map((on,j)=>
-                  h('span',{key:j},(on?'●':'○')+' '+(on?'亮':'暗')))),
-                h('div',{className:'seelie-prize'},r.art && h('img',{src:ui.assetUrl('cards/'+r.reward+'.webp'),alt:'',loading:'lazy'}),
-                  h('small',null,(r.collected?'已获得':'可获得')+' · '+r.rewardName)),h('small',null,r.effect),
-                r.ready && button(offer?'到舞台引仙灵':'引仙灵'+r.title,()=>offer ? offer() : dispatch('guide',i))))),
-            h('div',{role:'status',className:'seelie-echo'},court.feedback),
-            court.assist && button(court.assist,()=>dispatch('assist')),
-            disclosure('元素视野 · 查看下一步',...court.routes.map(r=>h('p',{key:r.title},r.title+'：'+
-              (r.collected?'这只仙灵已经归庭。':r.ready?'光路已经连通。':'试着碰一下'+r.hint+'灯。'))))),
-          disclosure('查看其他仙灵之庭', otherCourts)))
     }
     function Deck({ v, act, ui, initialCard, readOnly }) {
       const [selected, setSelected] = React.useState(initialCard || '')
@@ -729,40 +739,21 @@ window.__ModuleLoader__.load({
                     'data-foil':item.foil,'data-hand-index':i,'aria-pressed':i===index,
                     style:{'--tilt':Math.max(-9,Math.min(9,(i-(b.hand.length-1)/2)*3))+'deg'}})))),review)
     }
-    const seeliePaths = {
-      'expansion-starfell-lake': [
-        {image:'map14-mondstadt-cider-lake',steps:['仙灵贴着芦苇钻进浅滩，小鱼一齐散开。','它在水边的石座上方绕了一圈，等你们跟上。']},
-        {image:'home-mondstadt-travelers-cove',steps:['仙灵掉头飞向旧栈桥，桥墩间露出一点白色。','风把纸帆轻轻吹开，仙灵顺着倒影落向石座。']}
-      ],
-      'starter-the-cat-s-tail': [
-        {steps:['仙灵从雨棚低处钻进去，木板下传来窸窣声。','光团在老猫的碗边停住，照出一条细缝。']},
-        {steps:['仙灵掠过檐下，沿着灯影跃上窗台。','你们放轻脚步，听到铃绳碰了一下木窗。']}
-      ],
-      'starter-sanctuary-of-surasthana': [
-        {steps:['仙灵沿着深色叶脉，照亮了台阶边的一滴墨。','你数到第七级，那点光向藏在阴影里的石座低下去。']},
-        {steps:['被仙灵照亮的花粉从叶尖飘了出去。','光落进低处的花瓣，那里有两片小翅膀在动。']}
-      ]
-    }
-    function SeelieScene({lamps, following, finished, step}) {
-      return h(React.Fragment,null,h('style',null,seelieCss),
-        h('div',{className:'teyvat-seelie-scene','data-following':following,'data-arrived':finished,
-          'data-step':step, 'aria-label':'仙灵与三盏石灯'},
-          h('div',{className:'teyvat-seelie-path','aria-hidden':true},
-            ...lamps.map((lamp,i)=>h('i',{key:i,'data-lit':lamp.lit,style:{'--lamp-index':i}})),
-            h('span',{className:'teyvat-seelie-flight'},
-              h('span',{className:'teyvat-seelie-spirit'},h('b'),h('i'),h('i'))))))
-    }
-    function journeyScenes({ ui, gameId, stage, fillInput, openJournal, setView, resumeOnStage, alive }) {
+    function journeyScenes({ ui, gameId, stage, reader, fillInput, openJournal, setView, resumeOnStage, alive }) {
       function stageActions(state, title, text, options, actor, emotion) {
-        const portrait = actor && [...state.party,...state.nearby].find(person=>person.label===actor)?.portrait
-        return {title,text,actor,portrait,emotion,location:state.location,background:state.place,cast:state.stageActors,lines:stageLines(text,actor,emotion),options:options.map(({label}, id)=>({id:String(id),label})),
+        const portrait = actor && [...(state.party || []),...(state.nearby || [])].find(person=>person.label===actor)?.portrait
+        const available = options.flatMap(({label,open,say},id)=>reader && !stage?.openPage && (open || say) ? [] : [{id:String(id),label}])
+        const scene = campaignPackId && backdropHashes[state.place]
+          ? {background:{packId:campaignPackId,kind:'backgrounds',assetId:state.place},timeOfDay:null} : null
+        return {title,text,actor,portrait,emotion,location:state.location,background:state.place,scene,
+          cast:state.stageActors,lines:stageLines(text,actor,emotion),options:available,
           onSelect:async id=>{
             const choice = options[id]
             if (!choice) return null
             if (choice.open) {
-              if (choice.open==='journal' || choice.open==='rivals') {
-                const tab = choice.open==='rivals' ? '牌手见闻' : '主线'
-                if (stage?.openPage) resumeOnStage({journal:true,tab})
+              if (choice.open==='journal' || choice.open==='rivals' || choice.open==='campaign-journal') {
+                const tab = choice.open==='campaign-journal' ? '主线' : choice.open==='rivals' ? '牌手见闻' : '第七封回执'
+                if (stage?.openPage && (stage.borrow || stage.offerChoices)) resumeOnStage({journal:true,tab})
                 else if (openJournal) openJournal(tab)
                 else if (stage?.borrow) return storyChoices(state)
               } else stage?.openPage(choice.open)
@@ -771,33 +762,140 @@ window.__ModuleLoader__.load({
             if (choice.say) { await fillInput(choice.say); return null }
             if (!choice.action) return choice.next(state)
             const next = await ui.callHost('dsh-card-silly-teyvat/act',{gameId,revision:state.revision,action:choice.action})
+            const travelled = next.place!==state.place
+            const campaignStep = ['campaign-start','campaign-advance','campaign-focus'].includes(choice.action.type)
+            const following = ()=>travelled && !campaignStep ? arrivalOffer(next,choice.after) : choice.next?.(next) ?? null
             if (stage?.borrow && (stage.openPage || !alive)) {
               if (next.battle) { stage.openPage?.('chapter'); return null }
-              const travelled = next.place!==state.place
-              const following = travelled ? arrivalOffer(next,choice.after) : choice.next?.(next) ?? null
+              const offer = following()
               if (travelled || next.stageActors.join('/')!==state.stageActors.join('/')) {
                 try { await setStageScene(stage,next) }
                 catch (error) {
                   const notice = {text:'行程已保存。舞台布景暂未保存：'+error.message}
-                  if (following) following.lines.unshift(notice)
+                  if (offer) offer.lines.unshift(notice)
                   else return stageActions(next,next.location,notice.text,[])
                 }
               }
-              return following
+              return offer
             }
             if (!stage?.offerChoices) {
               if (!alive?.current) return null
               setView(next)
-              if (next.place!==state.place) return arrivalOffer(next,choice.after)
-              return choice.next?.(next) ?? null
+              if (next.battle && !next.battle.campaignTrial) return null
+              return following()
             }
-            if (next.place!==state.place) {
+            if (travelled && !campaignStep) {
               resumeOnStage({arrival:next,after:choice.after})
               return null
             }
             if (next.battle) { stage.openPage(stage.page==='chapter'?'journey':'chapter'); return null }
-            return choice.next?.(next) ?? null
+            return following()
           }}
+      }
+      function campaignChoices(state) {
+        const book=state.campaign
+        const title='循迹提瓦特'
+        const nativeStage = stage?.borrow || stage?.offerChoices
+        const back={label:nativeStage?'返回原对白':'返回行动列表',next:()=>null}
+        if (!book.role) {
+          const openingStage = (current,text,options,actor) => {
+            const offer = stageActions(current,title,text,options,actor)
+            offer.background = book.starts[0].place
+            offer.cast = ['派蒙']
+            if (campaignPackId) offer.scene = {background:{packId:campaignPackId,kind:'backgrounds',assetId:offer.background},timeOfDay:null}
+            return offer
+          }
+          const selectRole=current=>openingStage(current,'这段旅程里，你想以谁的身份踏上路？',[
+            ...[['Lumine','荧'],['Aether','空'],['guide','提瓦特当地向导']].map(([id,label])=>({label,next:chapterChoices(id)})),
+            {label:'返回序章',next:campaignChoices}])
+          const chapterChoices=role=>current=>openingStage(current,'从哪一段旅程开始？较早章节的事件会成为世界过去的一部分。',[
+            ...book.starts.map(chapter=>({label:chapter.label,action:{type:'campaign-start',id:chapter.id,role},next:campaignChoices})),
+            {label:'重新选择身份',next:selectRole},back])
+          function previewChapter(current, index, role) {
+            const {starts,roles} = current.campaign
+            const chapter = starts[index]
+            const shift = by => next => previewChapter(next,(index+by+starts.length)%starts.length,role)
+            const offer = stageActions(current,chapter.label,chapter.shot,[
+              {label:'上一章',next:shift(-1)},
+              {label:'下一章',next:shift(1)},
+              ...Object.entries(roles).map(([id,label])=>({label,next:next=>previewChapter(next,index,id)})),
+              {label:'从这里出发',action:{type:'campaign-start',id:chapter.id,role},next:campaignChoices},
+              {label:'返回序章',next:campaignChoices}
+            ])
+            offer.background = chapter.place
+            offer.cast = []
+            if (campaignPackId) offer.scene = {background:{packId:campaignPackId,kind:'backgrounds',assetId:chapter.place},timeOfDay:null}
+            offer.chapterPreview = {chapter,roleIndex:Object.keys(roles).indexOf(role),position:index+1,total:starts.length}
+            return offer
+          }
+          const opening = openingStage(state,'湖对岸就是七天神像。准备好了，派蒙就带路。',[
+            {label:'以荧的身份从序章出发',action:{type:'campaign-start',id:book.starts[0].id,role:'Lumine'},next:campaignChoices},
+            {label:'选择其他身份或章节',next:reader ? current=>previewChapter(current,0,'Lumine') : selectRole},...(!reader ? [back] : [])],'派蒙')
+          opening.featuredAction = opening.options[0]
+          return opening
+        }
+        if (book.finished) return stageActions(state,title,'本段手记收到了最后一封回报。你留下的行动都能在旅行手记中回看。',[back])
+        if (book.paused) return stageActions(state,title,'上次停在「'+book.scene.title+'」。',[
+          {label:'继续编年',action:{type:'campaign-focus',paused:false},next:campaignChoices},back])
+        const scene=book.scene
+        const trial=scene.trial
+        const advance=(label,choice)=>({label,action:{type:'campaign-advance',id:scene.id,choice},next:campaignChoices})
+        const suggested=scene.options.find(option=>option.id===scene.suggestedAction)
+        const confirmAdvance = scene.suggestedAction==='free'
+        const next=scene.routeRequired ? null : advance((confirmAdvance ? '确认 · ' : '')+(scene.advanceLabel || '进入下一段'),'free')
+        const confirmed=suggested && advance('确认 · '+suggested.label,suggested.id)
+        const trialAction=trial && trial.outcome!=='won' && {
+          label:trial.outcome==='lost' ? '再试一次 · '+trial.title : trial.inviteLabel || trial.title,
+          action:{type:'campaign-battle',id:scene.id},next:campaignChoices
+        }
+        const activity=!confirmAdvance && (scene.suggestedAction==='trial' || !trial?.outcome) && trialAction
+        const primary=reader && (confirmed || activity || next)
+        const dialogueAdvance=reader && !confirmed && next
+        const options=scene.options.map(({id,label})=>advance(label,id))
+        const introduction = !reader && scene.hasNotes ? [] :
+          [...[scene.actOpening && scene.actTitle,scene.shot,reader && scene.callback].filter(Boolean).map(text=>({text})),
+            {text:scene.line,speaker:scene.speaker},...(scene.openingBeats || [])]
+        const offer=stageActions(state,scene.title,reader ? '' : scene.text,[
+          ...(primary ? [primary] : []),
+          ...(dialogueAdvance && primary!==dialogueAdvance ? [dialogueAdvance] : []),
+          ...(nativeStage && !reader?.close ? [{label:'回对白，自由输入',next:()=>null}] : []),
+          ...(!reader && !confirmAdvance && trialAction ? [trialAction] : []),
+          ...(!reader && confirmed ? [confirmed] : []),
+          ...options.filter(option=>option.action.choice!==suggested?.id),
+          ...(!reader && next ? [next] : []),
+          ...(!reader ? [{label:'在手记里整理见闻',open:'campaign-journal'}] : []),
+          {label:reader && !reader.close ? '暂停主线' : '暂歇，回到自由漫游',
+            action:{type:'campaign-focus',paused:true},next:()=>{reader?.close?.();return null}},
+          ...(!reader ? [back] : [])],scene.speaker)
+        offer.cast=scene.cast || []
+        offer.location=scene.location || offer.location
+        offer.background=scene.place
+        offer.nextBackground=scene.nextPlace
+        offer.campaign = true
+        offer.freeScene = scene.id
+        offer.hasAlternatives = options.length>Number(Boolean(confirmed))
+        offer.primaryAction = primary ? offer.options[0] : null
+        offer.advanceAction = dialogueAdvance ? offer.options[primary===dialogueAdvance ? 0 : 1] : null
+        offer.confirmAdvance = confirmAdvance
+        offer.inlineActivity = primary && primary===activity && offer.advanceAction ? offer.primaryAction : null
+        offer.activityKey = trial?.outcome ? 'trial-'+trial.outcome : ''
+        offer.savedNotes = scene.hasNotes ? scene.text : ''
+        offer.lines.unshift(...introduction)
+        if (trial?.line) {
+          offer.resultIndex = offer.lines.length
+          offer.lines.push({text:trial.line})
+          if (trial.outcome==='won') offer.lines.push({text:'已把「'+trial.reward+'」收入行动牌收藏。'})
+        }
+        offer.text = offer.lines.map(line=>line.speaker ? line.speaker+'：「'+line.text+'」' : line.text).join('\n\n')
+        if (campaignPackId) {
+          offer.scene={background:{packId:campaignPackId,kind:'backgrounds',assetId:scene.place},timeOfDay:null}
+          offer.performance={
+            background:offer.scene,
+            actors:offer.cast.map(name=>({name})),
+            lines:offer.lines.map((line,index)=>({...line,id:scene.id+':'+index}))
+          }
+        }
+        return offer
       }
       function storyChoices(state) {
         const story = state.chronicle
@@ -822,7 +920,7 @@ window.__ModuleLoader__.load({
         const fact = story.entries.at(-1)?.fact
         const supporting = options[0].id==='识留座' && (evidence.length
           ? '可以用本局已取得的一项见闻补全抄录。选哪一项，会留在回执的档案中。'
-          : '若想给抄录多留一条见闻，可以先去引仙灵、交付委托、赴约或切磋。现在也可以直接继续。')
+          : '若想给抄录多留一条见闻，可以先交付委托、赴约或切磋。现在也可以直接继续。')
         if (supporting) available.push({label:'沿路收集见闻',next:collectStories})
         const offer = stageActions(state,title,[text,supporting].filter(Boolean).join(' '),available)
         const voiced = stageLines(text,speaker,'ponder')
@@ -832,12 +930,11 @@ window.__ModuleLoader__.load({
       }
       function collectStories(state) {
         const options = [
-          {label:'寻找仙灵与遗忘的小径',next:seelieEntry},
           {label:'查看协会当地委托',next:commissionChoices},
           {label:'查看伙伴邀约',next:journeyChoices}
         ]
         if (stage?.openPage) options.push({label:'去七圣牌桌',open:'chapter'})
-        options.push({label:'回到主线',next:storyChoices})
+        options.push({label:'回到第七封回执',next:storyChoices})
         return stageActions(state,'给回执补一条见闻','选一件想做的事。完成后，在「旅程与邀约」继续第七封回执。',options)
       }
       function invitationOffer(scene, state) {
@@ -850,74 +947,6 @@ window.__ModuleLoader__.load({
         if (!options.length && scene.followUp && !scene.followUp.answer) options.push({label:'给'+scene.label+'留一句话',open:'journal'})
         return stageActions(state,scene.label+' · '+scene.title,
           [scene.scene,scene.quote && '「'+scene.quote+'」'].filter(Boolean).join(' '),options,scene.label,scene.followUp?'joy':'ponder')
-      }
-      function seelieChoices(state) {
-        const {court,place,revision}=state
-        const resultIndex=court.routes.findIndex(route=>route.result)
-        const result=court.routes[resultIndex]
-        const partner = [...state.party.slice(1),...state.nearby].find(person=>person.id===court.partner)
-        const title = partner ? partner.label+' · '+court.title : court.title
-        const progress = '当地仙灵已归庭 '+court.routes.filter(route=>route.collected).length+'/'+court.routes.length+'。'
-        if (court.trail) {
-          const {route:index,step,total,directions,mistake}=court.trail
-          const route=seeliePaths[place][index]
-          const lead = mistake ? '前方的光越来越淡。你们折回原处，重新看见它停留的地方。 ' : ''
-          const offer=stageActions(state,court.routes[index].title,lead+route.steps[step]+' 路段 '+(step+1)+'/'+total+'。',
-            directions.map((label,index)=>({label,action:{type:'court',place,move:'follow',index},next:seelieChoices})))
-          offer.Scene=SeelieScene
-          offer.sceneProps={lamps:court.lamps,following:true,step}
-          if (route.image) offer.backdrop={kind:'backgrounds',assetId:route.image,packId:__TEYVAT_SCENIC_PACK__}
-          return offer
-        }
-        if (result) {
-          const options = []
-          court.routes.forEach((route,index)=>{
-            if (!route.collected) options.push({label:'寻找另一只 · '+route.title,
-              action:{type:'court',place,move:'look-around',index},next:seelieChoices})
-          })
-          if (result.question && partner && fillInput) options.unshift(
-            {label:'和'+partner.label+'聊聊',say:'仙灵归庭后，我想回答'+partner.label+'的问题：「'+result.question+'」'},
-            {label:'在手记留下回答',open:'journal'})
-          options.push({label:'回到当地探索',next:journeyChoices})
-          if (state.chronicle.entries.length && !state.chronicle.ending)
-            options.push({label:'继续「第七封回执」',next:storyChoices})
-          const route=seeliePaths[place]?.[resultIndex]
-          const offer=stageActions(state,result.title+' · 已归庭',[result.result,progress,'获得「'+result.rewardName+'」。',
-            result.question && '「'+result.question+'」'].filter(Boolean).join(' '),options,partner?.label,'joy')
-          offer.Scene=SeelieScene
-          offer.sceneProps={lamps:court.lamps,following:true,finished:true,step:2}
-          if (route?.image) offer.backdrop={kind:'backgrounds',assetId:route.image,packId:__TEYVAT_SCENIC_PACK__}
-          return offer
-        }
-        const tracked = court.routes[court.tracked]
-        const choices = []
-        let text
-        if (!tracked) {
-          court.routes.forEach((route,index)=>{
-            if (!route.collected) choices.push({move:'scout',index,label:'寻找「'+route.title+'」'})
-          })
-          text = [court.scene,progress,'选一条光迹，查看它通向哪座石庭。'].join(' ')
-        } else {
-          if (tracked.ready) choices.push({move:'guide',index:court.tracked,label:'跟上「'+tracked.title+'」的仙灵'})
-          else {
-            choices.push(...court.lamps.map((lamp,index)=>({move:'touch',index,label:lamp.name+'灯 · '+(lamp.lit?'已亮':'未亮')})))
-            if (court.assist) choices.push({move:'assist',label:court.assist})
-          }
-          const target = court.lamps.filter((_,i)=>tracked.lights[i]).map(lamp=>lamp.name+'灯').join('、')
-          text = [court.feedback || tracked.intent+'。',progress,tracked.ready?'灯已配好，仙灵开始移动。':
-            '目标只点亮'+target+'。拨灯也会翻转紧邻的灯。可试着拨'+tracked.hint+'灯。'].join(' ')
-        }
-        return {title,actor:partner?.label,emotion:'ponder',background:state.place,cast:state.stageActors,text,lines:stageLines(text,partner?.label,'ponder'),
-          Scene:SeelieScene,sceneProps:{lamps:court.lamps},
-          options:choices.map((choice,id)=>({id:String(id),label:choice.label})),
-          onSelect:async id=>{
-            const choice=choices[id]
-            if (!choice) return null
-            const {move,index}=choice
-            const next=await ui.callHost('dsh-card-silly-teyvat/act',{gameId,revision,action:{type:'court',place,move,index}})
-            if (!stage?.borrow && !stage?.offerChoices) setView(next)
-            return seelieChoices(next)
-          }}
       }
       function outingChoices(state, person) {
         const trip = state.trips.find(item=>item.person===person)
@@ -946,7 +975,7 @@ window.__ModuleLoader__.load({
         }
         return stageActions(state,trip.label+' · '+trip.title,text,options,trip.label,'ponder')
       }
-      function commissionChoices(state) {
+      function commissionChoices(state,input) {
         const job = state.commission
         const record = state.log.at(-1)
         const companion = state.party[1]
@@ -955,24 +984,34 @@ window.__ModuleLoader__.load({
         if (!job) return stageActions(state,prefix+'冒险家协会委托',record || '本地区的委托已经完成。',[],person)
         const options = []
         if (!job.active) options.push({label:'接下委托',action:{type:'accept-commission',id:job.id},next:commissionChoices})
-        else if (job.id!==state.place) options.push({label:'前往'+job.label,action:travelTo(state,job.id),after:'commission'})
+        else if (job.id!==state.place) options.push({label:'前往'+job.label,action:{type:'travel-commission',id:job.id},after:'commission'})
         else {
           if (!job.reward) {
-            if (job.clue) options.push({label:'交付这条调查见闻',action:{type:'report-commission'},next:next=>commissionResult(next,job.label)})
+            if (job.clue) options.push({label:'交付这条调查见闻 · '+job.rewards[job.clue],action:{type:'report-commission'},next:next=>commissionResult(next,job.label)})
             else options.push(
               {label:job.investigation.tracks[0],action:{type:'inspect-commission',id:'tracks'},next:commissionChoices},
               {label:job.investigation.signpost[0],action:{type:'inspect-commission',id:'signpost'},next:commissionChoices})
           }
-          if (state.enemies>0 && state.deckSize && (!stage?.borrow || stage.openPage)) options.push({label:'巡查并迎战',action:{type:'encounter'}})
+          if (state.enemies>0 && state.deckSize && (!stage?.borrow || stage.openPage)) options.push({label:'巡查并迎战 · '+(job.reward || job.rewards.patrol),action:{type:'encounter'}})
         }
+        const onSite = job.active && job.id===state.place
         if (job.active) options.push({label:'放回委托',next:current=>stageActions(current,'放回委托','可以稍后再接。',[
           {label:'确认放回',action:{type:'cancel-commission'},next:journeyChoices},{label:'继续这份委托',next:commissionChoices}],person)})
-        options.push({label:showCommission()?'隐藏轮末委托入口':'显示轮末委托入口',next:current=>{
+        if (!onSite) options.push({label:showCommission()?'隐藏轮末委托入口':'显示轮末委托入口',next:current=>{
           setCommission(!showCommission())
           return commissionChoices(current)
         }})
         options.push({label:'回到这里的见闻',next:journeyChoices})
-        const onSite = job.active && job.id===state.place
+        const canDiscuss = onSite && (!state.campaign.scene || state.campaign.paused)
+        const clauses = canDiscuss && typeof input==='string' ? input.split(/[，,。！？!?；;\n]/u).map(part=>part.trim()) : []
+        const matching = options.filter(({action})=>clauses.some(part=>{
+          if (action?.type==='encounter') return /^(?:我(?:们)?)?(?:愿意|来|就|先|去)?(?:和你|跟你|一起){0,2}(?:巡查并迎战|迎战|应战)(?:$|这群|那群)/u.test(part)
+          if (action?.type!=='inspect-commission') return false
+          const inspection = part.match(/^(?:我(?:们)?)?(?:想|先|去|来){0,2}(?:看(?:看|一眼)?|检查|查找|核对|比对|找(?:找)?)\s*(?:那块|这块|旧的)?(.*)$/u)
+          return inspection && (action.id==='tracks' ? /(?:轮辙|车辙|脚印|足迹|拖痕)/u : /(?:路牌|路标|树牌|石桩)/u).test(inspection[1])
+        }))
+        const suggested = matching.length===1 ? matching[0] : null
+        if (suggested) suggested.label = '确认 · '+suggested.label
         const briefing = job.clue ? job.investigation[job.clue][1] : job.investigation?.lead
         const scout = companion?.id==='Klee' ? '我可以沿着小路看看，保证不用蹦蹦！'
           : companion?.id==='Diona' ? '先听一会儿。要是真有动静，我们再过去。'
@@ -982,16 +1021,38 @@ window.__ModuleLoader__.load({
           ? '「走吧。到'+job.label+'先看看地形，再决定怎么巡查。」' : '「协会在找人去'+job.label+'。要接下这份委托吗？」'
         const text = [briefing,person ? quote : !onSite && '协会委托 · '+job.label,
           job.reward && '在当地野战获胜可获得「'+job.reward+'」。'].filter(Boolean).join(' ')
-        return stageActions(state,prefix+'冒险家协会委托',text,options,person,onSite?'ponder':job.active?'joy':'calm')
+        const offer = stageActions(state,prefix+'冒险家协会委托',text,options,person,onSite?'ponder':job.active?'joy':'calm')
+        if (canDiscuss) {
+          offer.freeScene = 'commission:'+job.id
+          offer.refresh = commissionChoices
+          offer.activityKey = job.clue
+          const primary = suggested || options.find(option=>option.action?.type==='report-commission')
+          offer.primaryAction = offer.options.find(option=>Number(option.id)===options.indexOf(primary))
+          offer.featuredAction = suggested ? offer.primaryAction : undefined
+          offer.hasAlternatives = offer.options.some(option=>option!==offer.primaryAction)
+        }
+        return offer
       }
       function commissionResult(state, place) {
         const person = state.party[1]?.label
-        const patrolled = state.log.at(-1)?.startsWith('巡查')
+        const patrolled = state.commissionReceipt?.method==='patrol'
         const reply = patrolled ? '「路上安全了。把交手的位置也标在图上吧。」' : '「写好了！下次路过这里的人看见这份记录，就知道往哪儿走啦。」'
         const words = state.fieldNotes?.find(note=>note.location===place)?.words
-        const options = person && fillInput ? [{label:'和'+person+'聊聊见闻',say:'我和'+person+'聊聊在'+place+'调查时的见闻。'+(words || '')}] : []
-        if (!state.chronicle.ending) options.push({label:'继续「第七封回执」',next:storyChoices})
-        return stageActions(state,'委托已交付',[words,state.log.at(-1),person && reply].filter(Boolean).join(' '),options,person,'joy')
+        const options = []
+        if (state.campaign.paused && state.campaign.scene) options.push({
+          label:'返回主线 · '+state.campaign.scene.title,
+          action:{type:'campaign-focus',paused:false},next:campaignChoices
+        })
+        else {
+          if (!reader && person && fillInput) options.push({label:'和'+person+'聊聊见闻',say:'我和'+person+'聊聊在'+place+'调查时的见闻。'+(words || '')})
+          if (state.chronicle.here && !state.chronicle.ending) options.push({label:'继续「第七封回执」',next:storyChoices})
+        }
+        const offer = stageActions(state,'委托已交付',[words,state.log.at(-1),person && reply].filter(Boolean).join(' '),options,person,'joy')
+        if (state.commissionReceipt && (!state.campaign.scene || state.campaign.paused)) {
+          offer.freeScene = 'commission-receipt:'+state.place
+          offer.refresh = next=>commissionResult(next,place)
+        }
+        return offer
       }
       function rivalChoices(state, id, result = false) {
         const event = state.localRivals.find(item=>item.id===id)
@@ -1035,7 +1096,9 @@ window.__ModuleLoader__.load({
       }
       function journeyChoices(state) {
         const options = []
-        if (!state.chronicle.ending) options.push({label:(state.chronicle.opening?'开始':'继续')+'主线 · 第七封回执',next:storyChoices})
+        if (!state.campaign.finished) options.push({label:(state.campaign.role?'继续':'开始')+'主线 · 循迹提瓦特',
+          ...(stage?.openPage ? {open:'story-stage'} : {next:campaignChoices})})
+        if (!state.chronicle.ending) options.push({label:'支线 · 第七封回执',next:storyChoices})
         else if (!state.chronicle.postscript.seen) options.push({label:'查看回执尾声',next:storyChoices})
         const rivals = state.localRivals.filter(event=>!event.complete).slice(0,2)
         for (const rival of rivals) options.push({label:rival.person+' · '+rival.title,next:current=>rivalChoices(current,rival.id)})
@@ -1044,7 +1107,6 @@ window.__ModuleLoader__.load({
         const invitations = state.invitations.filter(scene=>!scene.away && scene.options.some(option=>option.action!=='revisit'))
         for (const scene of invitations.slice(0,trip?1:2)) options.push({label:'听'+scene.label+'说「'+scene.title+'」',
           next:current=>invitationOffer(scene,current)})
-        if (state.court) options.push({label:state.court.routes.every(route=>route.collected)?'回想仙灵归庭':'查看这里的仙灵',next:seelieChoices})
         if (state.commission) options.push({label:state.commission.active?'继续'+state.commission.label+'的委托':'查看'+state.commission.label+'的委托',next:commissionChoices})
         if (state.destination) options.push({label:'前往'+state.destination.label,action:travelTo(state,state.destination.id)})
         else if (!options.length && stage?.openPage) options.push({label:'打开旅行地图',open:'atlas'})
@@ -1052,26 +1114,15 @@ window.__ModuleLoader__.load({
         const person = state.party[1] || state.nearby[0]
         return stageActions(state,state.location,person?'现在可以和'+person.label+'一起行动。':'你现在独自旅行。',options)
       }
-      function seelieEntry(state) {
-        if (state.court) return seelieChoices(state)
-        const destinations = state.courtPlaces.filter(place=>place.found<place.total)
-        const companion = state.party[1]?.label
-        const clue = destinations.length ? '这里没有仙灵的光迹。要去还有线索的地方看看吗？' : '三处石座的仙灵都已归庭。路上的见闻都记在了手记里。'
-        const options = destinations.length
-          ? destinations.map(place=>({label:'前往'+place.label,action:travelTo(state,place.id),after:'seelie'}))
-          : [{label:'翻看旅行手记',open:'journal'}]
-        return stageActions(state,'寻找仙灵',companion?'「'+clue+'」':clue,options,companion,'ponder')
-      }
       function arrivalOffer(state, after) {
         if (after==='story') return storyChoices(state)
         if (after?.startsWith('rival:')) return rivalChoices(state,after.slice(6),true)
         if (after?.startsWith('practice:')) return practiceChoices(state,after.slice(9))
         if (after==='commission-result') return commissionResult(state,state.location)
         if (after==='commission') return commissionChoices(state)
-        if (after==='seelie') return seelieEntry(state)
         return after ? outingChoices(state,after) : journeyChoices(state)
       }
-      return {arrivalOffer, commissionChoices, invitationOffer, journeyChoices, outingChoices, seelieEntry, seelieChoices, storyChoices, rivalEntry}
+      return {arrivalOffer, campaignChoices, commissionChoices, invitationOffer, journeyChoices, outingChoices, storyChoices, rivalEntry}
     }
     function setStageScene(stage, state) {
       const {background,music,actors}=sceneAt(state)
@@ -1085,9 +1136,7 @@ window.__ModuleLoader__.load({
         const visit = ++segment
         const cast = next.actor ? [next.actor,...next.cast] : next.cast
         return {
-          ...(next.backdrop || next.background && __TEYVAT_SCENIC_PACK__ ? {background:{
-            background:next.backdrop || {packId:__TEYVAT_SCENIC_PACK__,kind:'backgrounds',assetId:next.background},timeOfDay:null
-          }} : {}),
+          ...(next.scene && {scene:next.scene}),
           actors:[...new Set(cast)].slice(0,4).map(name=>name===next.actor
             ? {name,emotion:next.emotion,focus:true} : {name}),
           lines:next.lines.map((line,index)=>({...line,id:visit+':'+index})),
@@ -1100,10 +1149,81 @@ window.__ModuleLoader__.load({
       }})
     }
 
-    function Panel({ ui, gameId, openPage = '旅程', stage, stagePageId, duelActor }) {
+    function ReaderActions({paused,children}) {
+      const root = React.useRef(null)
+      React.useLayoutEffect(()=>{
+        if (paused) return
+        const dock = root.current
+        const stage = dock.closest('[data-stage-reader]')
+        const dialogue = stage?.querySelector(':scope > .fork-gal-box')
+        if (!dialogue) return
+        const position = ()=>{
+          const controls = dialogue.querySelector('.fork-gal-controls')
+          const dialogueTop = dialogue.getBoundingClientRect().top
+          const controlsTop = controls?.offsetHeight ? controls.getBoundingClientRect().top : dialogueTop
+          const clearance = stage.getBoundingClientRect().bottom - Math.min(dialogueTop,controlsTop) + 8
+          dock.style.setProperty('--teyvat-dialogue-clearance',Math.ceil(clearance)+'px')
+        }
+        position()
+        const observer = new ResizeObserver(position)
+        observer.observe(stage)
+        observer.observe(dialogue)
+        const controls = dialogue.querySelector('.fork-gal-controls')
+        if (controls) observer.observe(controls)
+        return ()=>observer.disconnect()
+      },[paused])
+      return h('div',{ref:root,className:'teyvat-reader-actions',hidden:paused,
+        onClick:event=>event.stopPropagation(),onWheel:event=>event.stopPropagation()},children)
+    }
+
+    function ReaderComposer({submit,pending,replyTurn,routeToggle}) {
+      const [draft,setDraft] = React.useState('')
+      const [error,setError] = React.useState('')
+      const sent = React.useRef(null)
+      React.useEffect(()=>{
+        if (sent.current && replyTurn>sent.current.turn) {
+          const text = sent.current.text
+          sent.current = null
+          setDraft(value=>value.trim()===text ? '' : value)
+        }
+      },[replyTurn])
+      return h('form',{className:'teyvat-reader-compose','data-routes':routeToggle ? '' : undefined,onSubmit:async event=>{
+        event.preventDefault()
+        const text = draft.trim()
+        if (!text || pending) return
+        setError('')
+        sent.current = {text,turn:replyTurn || 0}
+        try { await submit(text) }
+        catch (error) { sent.current=null; setError(error.message || '暂时无法送出行动。') }
+      }},
+      h('input',{type:'text','aria-label':'自由输入下一步',value:draft,
+        placeholder:'你想说什么，或做什么？',readOnly:pending,onChange:event=>setDraft(event.target.value)}),
+      routeToggle,
+      h('button',{type:'submit',disabled:pending || !draft.trim()},'送出'),
+      error && h('p',{className:'teyvat-stage-notice',role:'alert'},error))
+    }
+
+    function improvisationLines(input, text) {
+      return [{speaker:'你',text:input},...text.trim().split(/\n(?:\s*\n|(?=@bubble:))/).flatMap(paragraph=>{
+        const line = paragraph.trim()
+        if (!line) return []
+        const dialogue = line.match(/^@bubble:[^|\n]*\|([^|\n]*)\|[^|\n]*\|\[([\s\S]*?)\]$/)
+        return dialogue ? [{speaker:dialogue[1],text:dialogue[2]}] : [{text:line}]
+      })]
+    }
+
+    function appendImprovisation(previous, request, turn, text) {
+      const earlier = previous?.scene===request.scene ? previous.lines : []
+      return {scene:request.scene,activity:request.activity,turn,index:earlier.length+1,
+        lines:[...earlier,...improvisationLines(request.text,text)]}
+    }
+
+    function Panel({ ui, gameId, openPage = '旅程', stage, stagePageId, reader, duelActor, storyDuelVersion }) {
       const [requestedEntry] = React.useState(()=>stageEntryRequest?.gameId===gameId && stageEntryRequest.page===stage?.page ? stageEntryRequest : null)
       if (requestedEntry) openPage=requestedEntry.journal?'手记':'旅程'
-      const stageLaunch = Boolean(stage?.borrow && stage?.openPage || stage?.offerChoices) && ['旅程','引仙灵','委托'].includes(openPage)
+      const stageLaunch = !reader && Boolean(stage?.borrow && stage?.openPage || stage?.offerChoices) &&
+        ['旅程','委托','主线'].includes(openPage)
+      const tableReader = Boolean(reader && openPage==='牌桌')
       React.useEffect(()=>{ if (requestedEntry===stageEntryRequest) stageEntryRequest=null },[requestedEntry])
       const [v, setView] = React.useState(requestedEntry?.arrival || null),
         [page, setPage] = React.useState(openPage),
@@ -1113,11 +1233,20 @@ window.__ModuleLoader__.load({
         [beat, setBeat] = React.useState(null),
         [roll, setRoll] = React.useState(null),
         [error, setError] = React.useState(''),
-        [localOffer,setLocalOffer] = React.useState(null)
+        [localOffer,setLocalOffer] = React.useState(null),
+        [readPosition,setReadPosition] = React.useState(null),
+        [freeStatus,setFreeStatus] = React.useState(''),
+        [freePending,setFreePending] = React.useState(false),
+        [freeReply,setFreeReply] = React.useState(null),
+        [freePreview,setFreePreview] = React.useState(null),
+        [duelResult,setDuelResult] = React.useState(null),
+        [routeHints,setRouteHints] = React.useState(false)
       const boardRef = React.useRef(null)
       const actionLock = React.useRef(false)
+      const freeRequest = React.useRef(null)
       const alive = React.useRef(true)
       const player = React.useRef(null)
+      const voicePack = React.useRef(null)
       const [audio] = React.useState(()=>createTableAudio(file=>ui.assetUrl('battle-sound/'+file)))
       const [volumes, setVolumes] = React.useState(readTableVolumes)
       function changeVolume(key, value) {
@@ -1155,20 +1284,108 @@ window.__ModuleLoader__.load({
         try { await (stage?.fillInput ? stage.fillInput(text) : ui.setInput({gameId,text})) }
         catch (error) { if (alive.current) setError(error.message) }
       })
+      const returnToStage = reader?.returnToInput || stage?.returnToInput
+      async function returnDuelReport() {
+        try {
+          if (!v.lastDuel.roamingReported) {
+            const next = await ui.callHost('dsh-card-silly-teyvat/act',{
+              gameId,revision:v.revision,action:{type:'roaming-duel-report'}
+            })
+            if (!alive.current) return
+            setView(next)
+          }
+          await returnToStage()
+        } catch (error) {
+          if (alive.current) setError(error.message)
+        }
+      }
       function resumeOnStage(request) {
         // The page that created an offer cannot reopen itself through its captured page actions.
         const page = stage.page==='journey'?'chapter':'journey'
         stageEntryRequest={gameId,page,...request}
         stage.openPage(page)
       }
-      const {arrivalOffer,commissionChoices,invitationOffer,journeyChoices,outingChoices,seelieEntry,seelieChoices,storyChoices,rivalEntry} = journeyScenes({
-        ui, gameId, stage, fillInput, setView, resumeOnStage, alive,
+      const {arrivalOffer,campaignChoices,commissionChoices,invitationOffer,journeyChoices,outingChoices,storyChoices,rivalEntry} = journeyScenes({
+        ui, gameId, stage, reader, fillInput, setView, resumeOnStage, alive,
         openJournal:tab=>{setJournalTab(tab);setPage('手记')}
       })
+      function clearFreeRequest() {
+        clearTimeout(freeRequest.current?.timer)
+        freeRequest.current = null
+      }
+      function previewFreeReply(reply) {
+        const request = freeRequest.current
+        if (!request || request.reading || request.preview || reply.busy || reply.streaming || reply.tool ||
+          reply.turn!==request.turn+1 || !reply.text?.trim()) return
+        request.preview = true
+        clearTimeout(request.timer)
+        setFreePreview({request,turn:reply.turn,text:reply.text})
+        setFreeStatus('正在记录这一轮行动…')
+      }
+      async function readFreeReply(state) {
+        const request = freeRequest.current
+        if (!request || request.reading) return
+        if (state.generating || state.settling) {
+          setFreeStatus(state.generating && !request.preview ? '角色正在回应…' : '正在记录这一轮行动…')
+          return
+        }
+        if (!state.settled || state.turn <= request.turn) return
+        request.reading = true
+        clearTimeout(request.timer)
+        try {
+          const [text] = await Promise.all([
+            ui.callHost('dsh-card-silly-teyvat/scene-reply',{gameId,turn:state.turn,textVersion:state.textVersion}),
+            refresh(true,request)
+          ])
+          if (freeRequest.current !== request) return
+          if (!text?.trim()) {
+            setFreeStatus('这轮没有可演出的正文，原对白中可以查看详情。')
+            return
+          }
+          setFreeReply(previous=>appendImprovisation(previous,request,state.turn,text))
+          setFreeStatus('')
+        } catch {
+          if (freeRequest.current === request) setFreeStatus('舞台暂时无法读取正文，原对白中可以查看。')
+        } finally {
+          if (freeRequest.current === request) {
+            clearFreeRequest()
+            setFreePending(false)
+            setFreePreview(null)
+          }
+        }
+      }
+      async function submitFreeAction(text) {
+        if (actionLock.current || freeRequest.current) throw Error('上一轮行动仍在处理。')
+        actionLock.current = true
+        setBusy(true)
+        setError('')
+        try {
+          const head = await ui.getTurnState(gameId)
+          if (!alive.current) return
+          if (head.busy) throw Error('上一轮仍在进行，稍后可送出行动。')
+          const {freeScene:scene,activityKey:activity} = routes.current.offer
+          const request = {scene,activity,turn:head.turn,text}
+          request.timer = setTimeout(()=>{
+            if (alive.current && freeRequest.current===request) setFreeStatus('仍在等待角色回应。')
+          },20000)
+          freeRequest.current = request
+          setRouteHints(false)
+          setFreePending(true)
+          setFreeStatus('角色正在回应…')
+          await ui.submitInput({gameId,text})
+        } catch (error) {
+          clearFreeRequest()
+          if (alive.current) { setFreePending(false); setFreePreview(null); setFreeStatus('') }
+          throw error
+        } finally {
+          actionLock.current = false
+          if (alive.current) setBusy(false)
+        }
+      }
       function entryOffer(state) {
-        if (stage?.section==='story') return storyChoices(state)
+        if (openPage==='主线' || stage?.section==='story') return campaignChoices(state)
         const person = stage?.section?.startsWith('outing:') && stage.section.slice(7)
-        if (!person) return arrivalOffer(state,openPage==='委托'?'commission':openPage==='引仙灵'?'seelie':null)
+        if (!person) return arrivalOffer(state,openPage==='委托'?'commission':null)
         const invitation = state.invitations.find(scene=>scene.person===person && !scene.away)
         return invitation?.options.some(option=>option.action!=='revisit')
           ? invitationOffer(invitation,state) : outingChoices(state,person)
@@ -1186,7 +1403,8 @@ window.__ModuleLoader__.load({
           return
         }
         const commissionHere = v.commission?.active && v.commission.id===v.place
-        if (requestedEntry?.arrival || commissionHere && openPage!=='引仙灵') {
+          && openPage!=='主线' && stage?.section!=='story'
+        if (requestedEntry?.arrival || commissionHere) {
           const next = requestedEntry?.arrival || v
           const present = async()=>{
             let applied
@@ -1223,40 +1441,77 @@ window.__ModuleLoader__.load({
           if (alive.current) setBusy(false)
         }
       }
-      function speak(person, event, element) {
+      function stopVoice() {
+        player.current?.pause()
+        player.current = null
+      }
+      async function speak(person, event, element) {
         if (!voiceOn) return
         const clips = voices[person]?.[event]?.filter(clip=>!clip.element || clip.element===element)
         if (!clips?.length) return
         const clip = clips[Math.floor(Math.random() * clips.length)]
-        player.current?.pause()
-        player.current = new Audio(ui.assetUrl(clip.file))
-        player.current.volume = 0.7
+        stopVoice()
+        const voice = new Audio()
+        player.current = voice
         setCaption(person + '：「' + clip.caption + '」')
-        player.current.play().catch(() => {})
+        try {
+          if (clip.file.startsWith('media/')) {
+            voicePack.current ||= ui.getCardPacks(gameId).then(packs=>packs.find(pack=>pack.id===campaignPackId)?.baseUrl)
+            const baseUrl = await voicePack.current
+            if (!baseUrl) { voicePack.current = null; return }
+            if (player.current!==voice) return
+            voice.src = baseUrl + encodeURIComponent(clip.file)
+          } else voice.src = ui.assetUrl(clip.file)
+          voice.volume = 0.7
+          await voice.play().catch(() => {})
+        } catch { voicePack.current = null }
       }
       React.useEffect(() => {
         alive.current = true
         if (!requestedEntry?.arrival) refresh()
         let last
+        const stopReply = reader ? ui.watchReply?.(gameId,previewFreeReply) : null
         const stop = ui.watchTurnState?.(gameId, (state) => {
-          if (!state || state.generating || state.settling) return
+          const pending = Boolean(freeRequest.current)
+          if (state && pending) void readFreeReply(state)
+          if (!state?.settled || state.generating || state.settling) return
           const head = state.turn + '/' + state.textVersion
-          if (last !== undefined && head !== last) refresh()
+          if (!pending && last !== undefined && head !== last) refresh(true)
           last = head
         })
+        const stopWork = ['主线','旅程'].includes(openPage) ? ui.watchWorkStatus?.(gameId,status=>{
+          const request = freeRequest.current
+          if (!request || request.reading || status.state !== 'error') return
+          clearFreeRequest()
+          setFreePending(false)
+          setFreePreview(null)
+          setFreeStatus(status.error || '续演失败，行动已保留。')
+        }) : null
         return () => {
           alive.current = false
-          player.current?.pause()
+          clearFreeRequest()
+          stopVoice()
           audio.dispose()
+          stopReply?.()
           stop?.()
+          stopWork?.()
         }
       }, [gameId])
-      function refresh() {
+      function refresh(keepScene = false, request) {
         setError('')
-        setLocalOffer(null)
-        return ui.callHost('dsh-card-silly-teyvat/view', { gameId }).then(
+        if (keepScene !== true) setLocalOffer(null)
+        return ui.callHost('dsh-card-silly-teyvat/view', { gameId, table:openPage==='牌桌' }).then(
           (x) => {
-            if (alive.current) setView((current) => (current && current.revision > x.revision ? current : x))
+            if (!alive.current) return
+            setView((current) => (current && current.revision > x.revision ? current : x))
+            if (keepScene === true) {
+              const displayed = request && routes.current?.offer
+              setLocalOffer(current=>{
+                const active = current || displayed
+                return active?.campaign ? campaignChoices(x) : active?.refresh?.(x,
+                  request?.scene===active?.freeScene ? request?.text : undefined) || null
+              })
+            }
           },
           () => {
             if (alive.current) setError('旅程载入失败，请刷新。')
@@ -1267,11 +1522,13 @@ window.__ModuleLoader__.load({
         if (actionLock.current) return
         actionLock.current = true
         const wasBattle = Boolean(v?.battle)
-        const battleAction = wasBattle || ['duel','encounter'].includes(action.type)
-        const returnToJourney = !stage?.offerChoices && ['旅程','引仙灵'].includes(page)
+        const battleAction = wasBattle || ['duel','roaming-duel','encounter'].includes(action.type)
+        const campaignBattle = v?.battle?.campaignTrial
+        const commissionBattle = wasBattle && !v.battle.duel && (openPage==='委托' || reader && v.battle.commission)
+        const returnToJourney = !stage?.offerChoices && page==='旅程'
         if (battleAction) {
           audio.unlock()
-          if (!returnToJourney) setPage('牌桌')
+          if (!returnToJourney && !campaignBattle && !commissionBattle) setPage('牌桌')
         }
         setBusy(true)
         setError('')
@@ -1291,7 +1548,14 @@ window.__ModuleLoader__.load({
             }
             if (!alive.current) return
             setView(next)
-            if (returnToJourney && wasBattle && !next.battle)
+            if (campaignBattle && !next.battle) {
+              setPage('主线')
+              setLocalOffer(campaignChoices(next))
+            } else if (commissionBattle && !next.battle) {
+              const reported = /^巡查委托完成/.test(next.log.at(-1) || '')
+              setPage('委托')
+              setLocalOffer(arrivalOffer(next,reported?'commission-result':'commission'))
+            } else if (returnToJourney && wasBattle && !next.battle)
               setLocalOffer(next.commission?.active ? commissionChoices(next) : null)
             setRoll(next.battle && (action.type === 'reroll' || next.battle.rolling && (!v.battle || next.battle.number !== v.battle.number)
               || next.battle.extraRoll && !v.battle?.extraRoll)
@@ -1312,7 +1576,9 @@ window.__ModuleLoader__.load({
               const person = [...v.party, ...v.nearby].find((p) => p.id === id)
               if (person) speak(person.label, action.type)
             }
-            if (v.battle?.challenge && !next.battle) {
+            if (wasBattle && !next.battle && v.battle.duel && next.lastDuel?.roamingReported && openPage==='牌桌') {
+              setDuelResult(next.lastDuel)
+            } else if (v.battle?.challenge && !next.battle) {
               const result = arrivalOffer(next,'rival:'+v.battle.challenge.person)
               if (stage?.offerChoices) stage.offerChoices(result)
               else if (stage?.borrow) await borrowOffer(stage,result)
@@ -1339,22 +1605,25 @@ window.__ModuleLoader__.load({
       const challenger = [...(v?.party || []), ...(v?.nearby || [])].find(person=>person.id===rival) || sparring
       const guest = [...(v?.party?.slice(1) || []), ...(v?.nearby || [])].find(person=>person.id===duelActor || person.label===duelActor)
       const invitedOpponent = duelActor !== undefined ? guest : (canDuel && atTable ? challenger : sparring)
-      function startInvitedDuel() {
+      const storyCue = v?.duelCue
+      function startInvitedDuel(cue) {
+        if (cue && v.deckSize) return act({type:'roaming-duel',id:cue.person,textVersion:cue.textVersion})
         if (invitedOpponent && v.deckSize) return act({type:'duel',id:invitedOpponent.id})
-        setError(invitedOpponent ? '请先在行动牌组中加入卡牌。' : '这里暂时没有可以切磋的伙伴。')
+        setError(invitedOpponent || cue ? '请先在行动牌组中加入卡牌。' : '这里暂时没有可以切磋的伙伴。')
       }
       React.useEffect(()=>{
         if (duelActor === undefined || !v || v.battle || startedDuel.current) return
         startedDuel.current=true
-        void startInvitedDuel()
-      },[duelActor,v])
+        void startInvitedDuel(storyDuelVersion ? {person:duelActor,textVersion:storyDuelVersion} : null)
+      },[duelActor,storyDuelVersion,v])
       const duelOptions = (label,value,type,options,descriptions) => h('fieldset',{className:'teyvat-duel-options'},
         h('legend',null,label),h('div',null,...options.map(([id,name])=>button(
           h(React.Fragment,null,h('strong',null,name),h('small',null,descriptions[id])),
           ()=>act({type,id}),false,{key:id,'aria-pressed':value===id}))))
       const travel = id => act(travelTo(v,id))
       const deck = id => { setFeaturedCard(id); setPage('牌组') }
-      const showBattle = v?.battle && page!=='牌组'
+      const campaignBattle = v?.battle?.campaignTrial
+      const showBattle = v?.battle && (campaignBattle || !['牌组','主线'].includes(page))
       function openOnStage(offer) {
         if (stage?.borrow && stage.openPage) {
           return Promise.resolve().then(()=>borrowOffer(stage,offer)).catch(err=>{if(alive.current)setError(err.message)})
@@ -1363,15 +1632,184 @@ window.__ModuleLoader__.load({
         setPage('旅程')
         setLocalOffer(offer)
       }
-      const offer = !stageLaunch && v && !v.battle && ['旅程','引仙灵'].includes(page)
-        ? localOffer || (page==='引仙灵' && v.court ? seelieChoices(v) : journeyChoices(v)) : null
+      const offer = !stageLaunch && v && (!v.battle || page==='主线') && ['旅程','委托','主线'].includes(page)
+        ? localOffer || (stage?.section || page==='主线' || page==='委托' ? entryOffer(v) :
+          journeyChoices(v)) : null
+      const freeScene = offer?.freeScene
+      const stageTurn = v?.campaign?.stageTurn
+      const restoreScene = Boolean(reader && offer?.campaign && Number.isInteger(stageTurn))
+      React.useEffect(()=>{
+        clearFreeRequest()
+        setFreeStatus('')
+        setFreePending(false)
+        setFreeReply(null)
+        setFreePreview(null)
+        setRouteHints(false)
+      },[freeScene])
+      React.useEffect(()=>{
+        if (!restoreScene) return
+        let active = true
+        ui.callHost('dsh-card-silly-teyvat/scene-history',{gameId,scene:freeScene}).then(rows=>{
+          if (!active || !rows.length || freeRequest.current) return
+          const turn = rows.at(-1).turn
+          const lines = rows.flatMap(({input,text})=>improvisationLines(input,text))
+          setFreeReply(previous=>previous?.scene===freeScene && previous.turn>=turn ? previous :
+            {scene:freeScene,turn,index:lines.length-1,lines})
+        }).catch(()=>{})
+        return ()=>{ active=false }
+      },[ui,gameId,freeScene,stageTurn,restoreScene])
+      const preview = React.useMemo(()=>freePreview && freeReply?.turn!==freePreview.turn && appendImprovisation(
+        freeReply,freePreview.request,freePreview.turn,freePreview.text),[freeReply,freePreview])
+      const currentReply = preview || freeReply
+      const sceneReply = freeScene && currentReply?.scene===freeScene ? currentReply : null
+      const canImprovise = Boolean(freeScene && reader && ui.submitInput && ui.getTurnState && ui.watchTurnState)
+      const nativeInput = canImprovise && reader.supportsInput
+      const nextBackdrop = reader && !reader.supportsScene && offer?.nextBackground!==offer?.background
+        ? backdropUrl(offer?.nextBackground) : ''
+      React.useEffect(()=>{
+        if (!nextBackdrop || showBattle || reader?.paused) return
+        const next = new Image()
+        next.fetchPriority = 'low'
+        next.src = nextBackdrop
+      },[nextBackdrop,showBattle,reader?.paused])
+      const resumeNotes = reader && !sceneReply ? offer?.savedNotes : ''
+      const presentedReply = !offer?.activityKey || sceneReply?.activity===offer.activityKey ? sceneReply : null
+      const pendingInput = freePending && !preview && freeRequest.current?.scene===freeScene
+        ? freeRequest.current?.text : ''
+      const tableOpponent = v?.battle?.units.find(unit=>unit.side==='enemy')?.label
+      const resultLine = duelResult && {
+        won:'这局切磋，你赢了。',lost:duelResult.label+'赢了这局。',fled:'这局提前收牌，未分胜负。'
+      }[duelResult.outcome]
+      const tableLine = showBattle && tableOpponent ? '与'+tableOpponent+'的切磋。' : ''
+      const readerSection = tableReader ? JSON.stringify(['七圣牌桌',tableLine ? [{text:tableLine}] : []]) :
+        reader && offer ? JSON.stringify([offer.title,offer.lines,presentedReply?.turn,resumeNotes,pendingInput]) : ''
+      const readerScene = reader && offer?.scene ? JSON.stringify({background:offer.scene,
+        actors:[...new Set(offer.cast)].slice(0,4).map(name=>({name}))}) : ''
+      const lines = React.useMemo(()=>readerSection ? [
+        ...JSON.parse(readerSection)[1],
+        ...(resumeNotes ? [{text:resumeNotes}] : []),
+        ...(presentedReply?.lines || []),
+        ...(pendingInput ? [{speaker:'你',text:pendingInput}] : [])
+      ].map(({speaker,text},index)=>({id:String(index),speaker,text})) : [],[readerSection,resumeNotes,presentedReply,pendingInput])
+      const lineIndex = readPosition?.section===readerSection ? Math.min(readPosition.index,lines.length-1) :
+        pendingInput ? lines.length-1 : presentedReply ? offer.lines.length + presentedReply.index :
+          offer?.resultIndex ?? (resumeNotes ? lines.length-1 : 0)
+      const nativeAction = offer?.primaryAction
+      const routes = React.useRef(null)
+      routes.current = {offer,nativeAction,submitFreeAction,selectLocalOffer}
+      const submitReaderInput = React.useCallback(text=>routes.current.submitFreeAction(text),[])
+      const runReaderAction = React.useCallback(async()=>{
+        const {offer,nativeAction,selectLocalOffer} = routes.current
+        if (nativeAction) await selectLocalOffer(offer,nativeAction.id)
+        else setRouteHints(value=>!value)
+      },[])
+      const actionLabel = nativeAction?.label || (routeHints ? '收起提示' : '路线提示')
+      const publish = reader?.publish
+      const nativeRowAction = !offer?.inlineActivity
+      const clickAdvance = Boolean(offer?.advanceAction && !busy && !freePending && !routeHints && !showBattle)
+      React.useEffect(()=>{
+        if (!publish) return
+        publish({section:readerSection,lines,index:lineIndex,canAdvance:clickAdvance,
+          ...(readerScene ? {scene:JSON.parse(readerScene)} : {}),
+          ...(nativeInput && !showBattle ? {input:{key:freeScene,submit:submitReaderInput,pending:freePending || busy,
+            ...(nativeRowAction ? {action:{label:actionLabel,run:runReaderAction}} : {})}} : {}),
+          command(command,index) {
+            if (command==='select') setReadPosition({section:readerSection,index})
+            if (command==='next' && clickAdvance) {
+              const {offer,selectLocalOffer} = routes.current
+              if (offer?.advanceAction) void selectLocalOffer(offer,offer.advanceAction.id)
+            }
+          }})
+      },[publish,readerSection,readerScene,lines,lineIndex,nativeInput,showBattle,routeHints,freeScene,
+        submitReaderInput,freePending,busy,actionLabel,nativeRowAction,runReaderAction,clickAdvance])
+      const renderAction = action=>button(action.label,()=>{setRouteHints(false);void selectLocalOffer(offer,action.id)},freePending,
+        {key:action.id,'data-featured':action===offer.featuredAction ? '' : undefined})
+      const secondaryActions = offer?.options.filter(option=>option!==offer.primaryAction) || []
+      const offerActions = secondaryActions.length>0 && h('div',{
+        role:'group','aria-label':'可选行动',className:'teyvat-scene-actions'
+      },...secondaryActions.map(renderAction))
+      function renderChapterPreview({chapter,roleIndex,position,total}) {
+        const [previous,next,...rest] = offer.options
+        const roles = rest.slice(0,-2)
+        const [start,back] = rest.slice(-2)
+        const select = action => void selectLocalOffer(offer,action.id)
+        return h('section',{className:'teyvat-chapter-preview','aria-label':'选择旅程起点'},
+          h('div',{className:'teyvat-chapter-nav',role:'group','aria-label':'预览章节'},
+            button('‹',()=>select(previous),false,{'aria-label':previous.label}),
+            h('div',{'aria-live':'polite'},h('small',null,chapter.label+' · '+position+' / '+total),h('h2',null,chapter.title)),
+            button('›',()=>select(next),false,{'aria-label':next.label})),
+          h('div',{className:'teyvat-chapter-roles',role:'group','aria-label':'选择身份'},
+            ...roles.map((action,index)=>button(action.label,()=>select(action),false,{key:action.id,'aria-pressed':roleIndex===index}))),
+          h('div',{className:'teyvat-chapter-footer'},
+            button(back.label,()=>select(back)),
+            button(start.label,()=>select(start),false,{'data-start':''})))
+      }
+      const table = showBattle && h(Table,{key:v.battle.number,ui,b:v.battle,act,boardRef,beat,roll,
+        lastEnemy:v.exchange?.findLast(event=>event.actorSide==='enemy'),
+        diceArt:Object.keys(bundledDice).length ? bundledDice : diceArt})
+      const trialTitle = campaignBattle && v.campaign.scene?.trial?.title
+      const withdraw = campaignBattle && button('撤回剧情',()=>act({type:'campaign-withdraw'}))
+      const readerDeck = tableReader && page==='牌组'
+      const readerTable = showBattle && (tableReader || campaignBattle || ['委托','旅程'].includes(openPage))
+      const readerTableTitle = tableReader && tableOpponent ? '与'+tableOpponent+'切磋' :
+        trialTitle || (openPage==='委托' || v?.commission?.active ? '委托巡查' : '七圣牌局')
+      const atEnd = lineIndex>=lines.length-1
+      const inlineActivity = canImprovise && !routeHints && !freePending && atEnd && offer.inlineActivity
+      const cardInput = canImprovise && !nativeInput && !showBattle
+      const cardAction = cardInput && atEnd && !routeHints && !freePending && (nativeAction!==offer.advanceAction || offer.confirmAdvance) && nativeAction
+      const cardHints = cardInput && atEnd && !routeHints && !freePending && !offer.advanceAction && !nativeAction && offerActions
+      const otherActions = canImprovise && atEnd && !routeHints && !freePending && offer.hasAlternatives && nativeAction
+      const routeLabel = routeHints ? '收起提示' : cardHints ? '路线提示' : '其他行动'
+      const routeToggle = cardInput && (routeHints || cardHints || otherActions) &&
+        button(routeHints ? '×' : '⋯',()=>setRouteHints(!routeHints),false,{
+          className:'teyvat-input-routes','aria-label':routeLabel,'aria-expanded':routeHints,title:routeLabel
+        })
+      const resultContent = duelResult && h(React.Fragment,null,
+        h('p',{className:'teyvat-stage-notice',role:error?'alert':'status'},error || resultLine),
+        h(Exchange,{events:v.exchange}),
+        h('div',{className:'teyvat-scene-actions'},
+          returnToStage && button('带着战报回到对白',returnDuelReport,busy),
+          button('查看牌桌',()=>setDuelResult(null),busy)))
+      if (reader && (!tableReader || readerTable || readerDeck || duelResult || (duelActor!==undefined && (!v || busy || !startedDuel.current)))) return h(React.Fragment,null,
+        h('style',null,journeyCss),
+        tableReader && v && h(ReaderBackdrop,{offer:{background:v.place,
+          cast:tableOpponent && (storyCue || v.battle || duelResult) ? [tableOpponent] : []}}),
+        !reader.supportsScene && offer && h(ReaderBackdrop,{offer,speaker:lines[lineIndex]?.speaker}),
+        readerTable || readerDeck ? h('section',{className:'teyvat-journey teyvat-workspace teyvat-reader-table',
+          'aria-label':readerDeck?'行动牌组':readerTableTitle,
+          hidden:reader.paused,'data-battle':readerTable?'':undefined,onWheel:event=>event.stopPropagation()},
+          h('fieldset',{disabled:busy},
+            h('header',{className:'teyvat-workspace-head'},h('h2',null,readerDeck?'行动牌组':readerTableTitle),
+              readerDeck ? button(v.battle?'继续牌局':'返回',()=>setPage('牌桌')) :
+                tableReader ? button('暂离牌局',reader.close) : withdraw),
+            error && h('p',{role:'alert'},error),
+            readerDeck ? (v.battle ? h(BattleDeck,{ui,gameId}) : h(Deck,{v,act,ui,initialCard:featuredCard})) : table)) :
+        tableReader ? h(ReaderActions,{paused:reader.paused},resultContent ||
+          h('p',{className:'teyvat-stage-notice',role:'status'},'正在摆好七圣牌桌…')) :
+        (!offer || error || freeStatus || inlineActivity || cardInput || otherActions || atEnd && (!canImprovise || routeHints)) && h(ReaderActions,{paused:reader.paused},
+          error && h('div',{className:'teyvat-stage-notice',role:'alert'},error,' ',button('刷新',refresh)),
+          !offer && !error && h('p',{className:'teyvat-stage-notice',role:'status'},'正在读取主线…'),
+          freeStatus && h('p',{role:'status',className:'teyvat-stage-notice'},freeStatus),
+          offer && h('fieldset',{disabled:busy,className:'teyvat-reader-controls'},
+            canImprovise ? h(React.Fragment,null,
+              routeHints && h('div',{className:'teyvat-route-notes'},offerActions,
+                nativeInput && nativeAction && button('收起提示',()=>setRouteHints(false),false,{className:'teyvat-stage-back'})),
+              (inlineActivity || cardAction || nativeInput && otherActions) && h('div',{className:'teyvat-scene-actions teyvat-reader-inline'},
+                (inlineActivity || cardAction) && renderAction(inlineActivity || cardAction),
+                nativeInput && otherActions && button('其他行动',()=>setRouteHints(true))),
+              cardInput && h(ReaderComposer,{key:freeScene,submit:submitReaderInput,
+                pending:freePending || busy,replyTurn:freeReply?.turn,routeToggle}))
+              : h(React.Fragment,null,
+                offer.chapterPreview ? renderChapterPreview(offer.chapterPreview) : offerActions,
+                offer.primaryAction && renderAction(offer.primaryAction)),
+            reader.close && (routeHints || error) && button('回到原对白',reader.close,false,{className:'teyvat-stage-back'}))))
       const audioSetting = h(
           'label',
           null,
           h('input', {type: 'checkbox', checked: voiceOn, onChange: (e) => {
             setVoiceOn(e.target.checked)
             writeVoiceEnabled(e.target.checked)
-            if (!e.target.checked) { player.current?.pause(); setCaption('') }
+            if (!e.target.checked) { stopVoice(); setCaption('') }
           }}), ' 互动配音'
         )
       if (stageLaunch && (!stage.borrow || !v?.battle)) return h(React.Fragment,null,h('style',null,journeyCss),h('div',{className:'teyvat-stage-launch'},
@@ -1382,8 +1820,11 @@ window.__ModuleLoader__.load({
           error ? h(React.Fragment,null,error,' ',button('重试',refresh)) : '正在摆好七圣牌桌…'))
       return h(
         'section',
-        {className:'teyvat-journey teyvat-workspace','data-native':stage?.close?'':undefined,'data-journal':page==='手记' && !v?.battle?'':undefined,'data-table-setup':page==='牌桌' && !v?.battle?'':undefined,
-          'data-host-close':stagePageId && !stage?.close?'':undefined,'data-battle':showBattle?'':undefined},
+        {className:'teyvat-journey teyvat-workspace'+(tableReader?' teyvat-reader-table':''),hidden:tableReader && reader.paused,
+          onWheel:tableReader ? event=>event.stopPropagation() : undefined,
+          'data-native':stage?.close?'':undefined,'data-journal':page==='手记' && !v?.battle?'':undefined,'data-table-setup':page==='牌桌' && !v?.battle?'':undefined,
+          'data-host-close':stagePageId && !stage?.close?'':undefined,'data-battle':showBattle?'':undefined,
+          'data-campaign-entry':page==='主线' && !showBattle?'':undefined},
         h('style',null,`
           .teyvat-invitation{margin-block:12px;padding:14px 16px;border:1px solid #938265;border-left:3px solid #dec794;border-radius:6px;background:linear-gradient(125deg,#263d42,#253141);line-height:1.55}
           .teyvat-invitation header{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:flex-end;gap:11px;min-height:86px;margin:-14px -16px 12px;padding:12px 16px;border-radius:3px 5px 0 0;border-bottom:1px solid #938265}
@@ -1405,27 +1846,28 @@ window.__ModuleLoader__.load({
               { disabled: busy, style: { border: 0, margin: 0, padding: 0, minWidth: 0 } },
               h('header',{className:'teyvat-workspace-head'},
                 h('div',null,h('small',null,regions[v.region]+' / '+v.location),
-                  h('h2',null,showBattle ? (v.battle.challenge?.title || (v.battle.duel ? '伙伴切磋' : '野外遭遇')) : {旅程:'提瓦特漫游',牌桌:'牌桌设置',伙伴:'同行伙伴',委托:'协会委托',引仙灵:'引仙灵',牌组:'行动牌册',手记:'旅行手记'}[page]),
+                  h('h2',null,showBattle ? (trialTitle || v.battle.challenge?.title || (v.battle.duel ? '伙伴切磋' : '野外遭遇')) : {旅程:'提瓦特漫游',牌桌:'牌桌设置',伙伴:'同行伙伴',委托:'协会委托',主线:'主线剧情',牌组:'行动牌册',手记:'旅行手记'}[page]),
                   h('span',{className:'teyvat-voice','aria-live':'polite'},voiceOn ? caption : '')),
                 showBattle && h('div',{className:'teyvat-battle-tools'},
                   h('p',{className:'teyvat-round'},'第 '+v.battle.number+' 回合 · '+titleOf(matchRules,v.battle.rules)+' · '+titleOf(difficulties,v.battle.difficulty)),
-                  button('牌册',()=>deck(''),false,{className:'teyvat-battle-catalogue'})),
-                stage?.close && button(v.battle ? '暂离牌局' : '返回舞台',stage.close,false,{className:'teyvat-workspace-close'})),
-              showBattle
-                ? h(Table, { key: v.battle.number, ui, b: v.battle, act, boardRef, beat, roll,
-                    lastEnemy:v.exchange?.findLast(event=>event.actorSide==='enemy'),
-                    diceArt:Object.keys(bundledDice).length ? bundledDice : diceArt })
+                  campaignBattle ? withdraw : button('牌册',()=>deck(''),false,{className:'teyvat-battle-catalogue'})),
+                (reader?.close || stage?.close) && button(v.battle ? '暂离牌局' : '返回舞台',reader?.close || stage.close,false,{className:'teyvat-workspace-close'})),
+              resultContent || (showBattle
+                ? table
                 : h(
                     React.Fragment,
                     null,
                     page==='牌组' && button(v.battle?'继续牌局':'返回牌桌设置',()=>setPage('牌桌')),
-                    offer && h('section',{className:'teyvat-lobby-card teyvat-scene-choices','aria-label':offer.title},
+                    offer && h('section',{className:'teyvat-lobby-card teyvat-scene-choices','aria-label':offer.title,
+                      'data-campaign-stage':openPage==='主线'?'':undefined},
+                      h(SceneBackdrop,{key:sceneBackdropUrl(offer),src:sceneBackdropUrl(offer)}),
                       h('header',null,offer.portrait && h('img',{alt:'',src:ui.assetUrl('portraits/'+offer.portrait),decoding:'async'}),
                         h('div',null,h('small',null,offer.location),h('h3',null,offer.title))),
-                      h('p',null,offer.text),
-                      offer.options.length>0 && h('div',{role:'group','aria-label':'可选行动'},...offer.options.map(({id,label})=>
-                        button(label,()=>selectLocalOffer(offer,id),false,{key:id}))),
-                      localOffer && !offer.options.some(option=>option.label==='回到这里的见闻') &&
+                      h('div',{className:'teyvat-scene-lines'},
+                        ...[...offer.lines,...(sceneReply?.lines || [])].map(({speaker,text},index)=>h('p',{key:index},
+                          speaker ? h(React.Fragment,null,h('strong',null,speaker+' '),'「'+text+'」') : text))),
+                      offerActions,
+                      localOffer && !offer.options.some(option=>['返回行动列表','回到这里的见闻'].includes(option.label)) &&
                         button('返回行动列表',()=>setLocalOffer(null))),
                     page === '牌桌' && h('div',{className:'teyvat-lobby'},
                       h('div',{className:'teyvat-lobby-portrait','aria-hidden':true},
@@ -1439,6 +1881,7 @@ window.__ModuleLoader__.load({
                           duelOptions('对局难度',v.difficulty,'difficulty',difficulties,{easy:'较低生命',normal:'基础生命',hard:'较高生命'}),
                           h('small',null,v.battleRules==='training'?'教学局的对手每回合最多行动一次。':'标准切磋的对手每回合最多行动 '+({easy:1,normal:2,hard:3}[v.difficulty] || 2)+' 次。')),
                         h('div',{className:'teyvat-lobby-actions'},
+                          storyCue && !storyCue.resume && button(cueLabels.duel(storyCue),()=>startInvitedDuel(storyCue),!v.deckSize),
                           !v.mondstadtChampion && (atTable && !canDuel ? h('p',null,rivalName+'目前不在场。') :
                             button(atTable?'和'+rivalName+'打一局':nextLabel,()=>atTable?act({type:'duel',id:rival}):travel(nextPlace),atTable&&!v.deckSize,{className:'teyvat-primary'})),
                           sparring && (!atTable || sparring.id!==rival || v.mondstadtChampion) && button('和'+sparring.label+'切磋',()=>act({type:'duel',id:sparring.id}),!v.deckSize,{className:v.mondstadtChampion?'teyvat-primary':undefined}),
@@ -1450,34 +1893,101 @@ window.__ModuleLoader__.load({
                             h('input',{type:'range',value:volumes[key],min:0,max:100,step:5,onChange:e=>changeVolume(key,e.target.value)})))))),
                     page === '伙伴' && h(Companions,{v,act,ui,fillInput,openWardrobe:stage?.openPage&&(()=>stage.openPage('wardrobe'))}),
                     page === '牌组' && (v.battle ? h(BattleDeck,{ui,gameId}) : h(Deck,{v,act,ui,initialCard:featuredCard})),
-                    page === '手记' && h(StoryJournal,{v,act,fillInput,openStory:()=>openOnStage(storyChoices(v)),
-                      openRival:event=>openOnStage(rivalEntry(v,event)),ui,openCard:deck,stage,gameId,initialTab:journalTab})
-                  ),
+                    page === '手记' && h(StoryJournal,{v,act,fillInput,openCampaign:()=>stage?.openPage
+                      ? stage.openPage('story-stage') : openOnStage(campaignChoices(v)),openStory:()=>openOnStage(storyChoices(v)),
+                      openRival:event=>openOnStage(rivalEntry(v,event)),ui,stage,gameId,initialTab:journalTab})
+                  )),
               !v.battle && v.revision>0 && page==='牌桌' && h('p', {className:'teyvat-latest',role:'status'}, v.log.at(-1)),
               !v.battle && page === '牌桌' && h(Exchange,{events:v.exchange}),
-              !v.battle && page === '牌桌' && v.exchange.length > 0 && fillInput &&
-                button('把这局战报带回舞台',()=>fillInput('我把这一局的战报讲给伙伴听。'+v.log.at(-1)))
+              !v.battle && page === '牌桌' && v.lastDuel?.outcome && returnToStage &&
+                !duelResult && button('带着战报回到对白',returnDuelReport,busy)
             )
       )
     }
+    function PlotJournal({ui,gameId,stage}) {
+      const [journal,setJournal] = React.useState()
+      const [error,setError] = React.useState('')
+      React.useEffect(()=>{
+        let active=true
+        ui.callHost('dsh-card-silly-teyvat/plot-journal',{gameId}).then(
+          value=>{if(active) setJournal(value)},
+          failure=>{if(active) setError(failure.message)})
+        return ()=>{active=false}
+      },[ui,gameId])
+      const [writing,setWriting] = React.useState(false)
+      async function follow() {
+        setWriting(true)
+        try {
+          const latest=await ui.callHost('dsh-card-silly-teyvat/plot-journal',{gameId})
+          if (!latest?.current || latest.busy || latest.current.id!==journal?.current?.id) return setJournal(latest)
+          await stage.returnToInput(latest.current.draft)
+        } catch (failure) {
+          setError(failure.message)
+        } finally {
+          setWriting(false)
+        }
+      }
+      const current=journal?.current
+      return h('section',{className:'teyvat-plot-journal','aria-label':'主线记录'},
+        h('style',null,plotJournalCss),
+        error && h('p',{role:'alert'},error),
+        journal===undefined && !error && h('p',{role:'status'},'正在读取主线记录…'),
+        journal===null && h('p',null,'这份存档使用较早的玩法。'),
+        current && h('article',{className:'teyvat-journal-current'},
+          h('figure',{className:'teyvat-journal-scene'},
+            backdropUrl(current.placeId) && h('img',{src:backdropUrl(current.placeId),alt:'',decoding:'async'}),
+            h('figcaption',null,current.place)),
+          h('div',null,
+            h('small',null,current.chapter+' · '+current.act),
+            h('h2',null,current.title),
+            h('p',null,current.lead),
+            stage?.returnToInput && button('带线索回舞台',follow,writing || journal.busy),
+            h('small',{className:'teyvat-journal-input-hint'},'也可以直接在舞台用自己的话调查。'))),
+        journal && !current && h('p',null,'本版收录的主线已走完。'),
+        journal?.completed.length>0 && h('details',null,
+          h('summary',null,'已确认的事件 · '+journal.completed.length),
+          h('ol',null,...journal.completed.map(event=>h('li',{key:event.id},
+            h('strong',null,event.title),event.note && h('p',null,event.note))))),
+        journal && !journal.completed.length && h('p',{className:'teyvat-journal-empty'},'已确认的事件 · 0'))
+    }
     const cueLabels = {
-      duel:cue=>'应下'+cue.label+'的邀约 · 打一局七圣召唤',
+      duel:cue=>cue.roaming ? (cue.resume?'继续与':cue.invitation?'应下邀约 · 与':'开桌 · 与')+cue.label+'切磋' : '应下'+cue.label+'的邀约 · 打一局七圣召唤',
       outing:cue=>'和'+cue.label+'赴约',
-      seelie:cue=>'和'+cue.label+'引仙灵',
-      story:cue=> (cue.opening?'开启':'继续')+'主线 · 第七封回执',
+      story:cue=> (cue.opening?'开启':'继续')+'主线 · 循迹提瓦特',
       commission:()=> '当地委托'
+    }
+    const roundCueRequests = new Map()
+    function readRoundCues(ui,gameId,turn) {
+      const key = JSON.stringify([gameId,turn])
+      if (!roundCueRequests.has(key)) {
+        const request = ui.callHost('dsh-card-silly-teyvat/round-cues',{gameId,turn})
+          .finally(()=>roundCueRequests.delete(key))
+        roundCueRequests.set(key,request)
+      }
+      return roundCueRequests.get(key)
     }
     async function roundAction(ui, {gameId,turn}, kind) {
       if (kind==='commission' && !showCommission()) return null
       const args = {gameId,turn,...(kind ? {kind} : {})}
-      const cue = await ui.callHost('dsh-card-silly-teyvat/cue',args)
-      if (!cue || !cueLabels[cue.kind]) return null
-      return {label:cueLabels[cue.kind](cue),run:async ({gameId: currentGame,stage})=>{
+      let cue = (await readRoundCues(ui,gameId,turn))?.[kind || 'primary']
+      // Turn data can arrive just after the stage finishes reading the reply.
+      for (const delay of [160,450,950]) {
+        if (!cue?.plotPending) break
+        await new Promise(resolve=>setTimeout(resolve,delay))
+        cue = await ui.callHost('dsh-card-silly-teyvat/cue',args)
+      }
+      if (!cue) return null
+      const performance = cue.plot && {render:()=>plotPerformanceElement(h,cue.plot),
+        duration:cue.plot.title ? 1280 : 880,version:cue.textVersion}
+      if (!cueLabels[cue.kind]) return performance ? {performance} : null
+      return {performance,label:cueLabels[cue.kind](cue),run:async ({gameId: currentGame,stage})=>{
         if (currentGame!==gameId || !stage) return
         const current = await ui.callHost('dsh-card-silly-teyvat/cue',args)
         if (!current || current.textVersion!==cue.textVersion || current.kind!==cue.kind || current.person!==cue.person) return
         if (typeof stage.openPage==='function') {
-          if (cue.kind==='duel') return stage.openPage('chapter','duel:'+cue.person)
+          if (cue.kind==='story') return stage.openPage('story-stage')
+          if (cue.kind==='duel') return stage.openPage('chapter',cue.roaming ?
+            'roaming-duel:'+cue.person+'|'+cue.textVersion : 'duel:'+cue.person)
           if (!stage.borrow) return stage.openPage('journey',cue.kind==='outing'?'outing:'+cue.person:cue.kind)
         }
         if (cue.kind==='duel') throw Error('这个舞台版本暂不支持从邀约直开牌桌。请从舞台菜单进入七圣牌桌。')
@@ -1490,8 +2000,7 @@ window.__ModuleLoader__.load({
           stage.openPage('journey')
         }})
         const invitation = state.invitations.find(scene=>scene.person===cue.person && !scene.away)
-        const offer = cue.kind==='story' ? scenes.storyChoices(state)
-          : cue.kind==='seelie' ? scenes.seelieEntry(state)
+        const offer = cue.kind==='story' ? scenes.campaignChoices(state)
           : cue.kind==='commission' ? scenes.commissionChoices(state)
           : invitation?.options.some(option=>option.action!=='revisit') ? scenes.invitationOffer(invitation,state)
           : scenes.outingChoices(state,cue.person)
@@ -1503,6 +2012,10 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi'],
       apply(ctx) {
         const ui = ctx.tavernUi
+        ui.registerPanel({
+          id:'plot-journal',title:'主线记录',stage:true,stageOnly:true,stageSize:'window',
+          render:({gameId,visible,stage})=>visible===false ? null : h(PlotJournal,{key:gameId,gameId,ui,stage})
+        })
         ui.registerPanel({
           id: 'journal',
           title: '旅行手记',
@@ -1522,20 +2035,38 @@ window.__ModuleLoader__.load({
           roundAction: args=>roundAction(ui,args),
           stageMethods: ['ready','view','travel','map-action','map-marker','trace-card','cg-settings','cg-condition','rival-map'],
           render: ({ gameId, visible, stage, stagePageId }) => {
-            const source = stage?.section || stagePageId
+            const source = stage?.section || stagePageId || stage?.page
             return visible === false ? null : h(Panel, { key: gameId, gameId, ui, stage, stagePageId,
-              openPage:source==='seelie'?'引仙灵':source==='companions'?'伙伴':source==='commission'?'委托':'旅程' })
+              openPage:source==='companions'?'伙伴':source==='commission'?'委托':'旅程' })
           }
         })
+        ui.registerPanel({
+          id:'journey-scene',title:'旅程与邀约',stage:true,stageOnly:true,stageSize:'full',stageReader:true,
+          render:({gameId,visible,stage,stagePageId,reader})=>visible===false ? null :
+            h(Panel,{key:gameId,gameId,ui,stage,stagePageId,reader,openPage:'旅程'})
+        })
+        for (const [id,title,openPage] of [['story','主线剧情','主线'],['commission','协会委托','委托']]) {
+          ui.registerPanel({
+            id,title,stage:true,stageOnly:true,stageSize:'full',stageReader:id==='story',
+            render: ({gameId,visible,stage,stagePageId,reader}) => visible === false ? null :
+              h(Panel,{key:gameId,gameId,ui,stage,stagePageId,reader,openPage})
+          })
+        }
         ui.registerPanel({
           id: 'table',
           title: '七圣牌桌',
           stage: true,
           stageOnly: true,
           stageSize: 'full',
+          stageReader: true,
           roundAction: args=>roundAction(ui,args,'commission'),
-          render: ({ gameId, visible, stage, stagePageId }) => (visible === false ? null : h(Panel, { key: gameId, gameId, ui, stage, stagePageId, openPage:'牌桌',
-            duelActor:stage?.section?.startsWith('duel:') ? stage.section.slice(5) : undefined }))
+          render: ({ gameId, visible, stage, stagePageId, reader }) => {
+            if (visible === false) return null
+            const section = stage?.section || ''
+            const [duelActor,storyDuelVersion] = section.startsWith('roaming-duel:') ? section.slice(13).split('|') :
+              [section.startsWith('duel:') ? section.slice(5) : undefined]
+            return h(Panel,{key:gameId,gameId,ui,stage,stagePageId,reader,openPage:'牌桌',duelActor,storyDuelVersion})
+          }
         })
       }
     }

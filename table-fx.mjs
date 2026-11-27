@@ -51,7 +51,7 @@ export async function playCardFlight(board,index) {
   const dy=area.height*.45-from.height/2-(from.top-area.top)
   cardFlights.get(board)?.cancel()
   const animation=token.animate([{opacity:.6},{offset:.67,opacity:1,transform:`translate(${dx}px,${dy}px) scale(1.26)`},
-    {opacity:0,transform:`translate(${dx}px,${dy-6}px) scale(1.13)`}],{duration:300,easing:'ease-out'})
+    {opacity:0,transform:`translate(${dx}px,${dy-6}px) scale(1.13)`}],{duration:220,easing:'ease-out'})
   cardFlights.set(board,animation)
   try { await animation.finished }
   catch (error) { if (error.name!=='AbortError') throw error }
@@ -221,7 +221,7 @@ export async function playExchange(board, events, audio, reduced, onBurst, onBea
       if (life && Number.isFinite(event.hpAfter)) life.textContent = event.hpAfter
       const timer=setTimeout(() => {label.remove();delete unit.dataset.impact;impactLabels.delete(unit)},850)
       impactLabels.set(unit,{label,timer})
-      if (fx || onBeat) await wait(fx ? (event.cast==='burst' ? 560 : 380) : 280)
+      if (fx || onBeat) await wait(fx ? (event.cast==='burst' ? 330 : 200) : 120)
     }
   } finally {
     if (current()) cleanupTimer=setTimeout(dispose,850)

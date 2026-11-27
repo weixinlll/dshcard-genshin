@@ -1,16 +1,23 @@
 import {letterPrompt,letterScene,advanceLetter,currentLetter} from './letters.mjs'
+import {campaignActions,campaignInputActions,campaignNotes,campaignPrompt} from './campaign.mjs'
 import {availableThreads,updateThread,pairs} from './threads.mjs'
+import {roamingArrival,roamingArrivalFromOpening,roamingDirection,roamingDuelOffer,roamingDuelReceipt,roamingPressure} from './roaming.mjs'
+import {advanceRoamingPlot,plotJournal,plotPerformance,plotPrompt,plotScene} from './roaming-plot.mjs'
+import {cgCast,effectiveCgRule,locatedCg} from './stage-cg.mjs'
 import {readFile} from 'node:fs/promises'
 
 export const name = 'dsh-card-silly-teyvat'
 export const inject = ['tavern']
-const invitationKinds = ['duel', 'outing', 'seelie', 'commission']
+const invitationKinds = ['duel', 'outing', 'commission']
 
 export function apply(ctx) {
   const tavern = ctx.tavern
   const pending = new Map()
   const load = () => import('./journey.mjs')
   let scenesPromise
+  let roamingIndexPromise
+  const roamingIndex = () => roamingIndexPromise ||= readFile(new URL('./assets/roaming-index.json',import.meta.url),'utf8')
+    .then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return {speakers:{},lore:{}}; throw error })
   const scenes = () => scenesPromise ||= readFile(new URL('./assets/stage-scenes.json',import.meta.url),'utf8')
     .then(JSON.parse).catch(error => { if (error.code === 'ENOENT') return null; throw error })
   const get = async (gameId, game) => {
@@ -24,27 +31,92 @@ export function apply(ctx) {
     const head = turn ?? (await tavern.getTurnState({ gameId })).turn
     return head > 0 ? (await tavern.readTurnData({ gameId, turn: head }))?.data || {} : {}
   }
+  async function roamingPlace(gameId,game,state,turn,story) {
+    const recorded = story.roamingPlace
+    const revision = state.travelRevision || 0
+    if (recorded && recorded.turn===turn) return recorded.revision===revision ? recorded.id : state.place
+    if (turn<=1) return state.place
+    const [[reply], previous] = await Promise.all([
+      tavern.getHistory({gameId,from:turn,to:turn}),storyData(gameId,turn-1)
+    ])
+    const last = previous.roamingPlace
+    const place = last?.revision===revision ? last.id : state.place
+    const text = reply?.rawText || reply?.text
+    return roamingArrival(text,game.findPlace) ||
+      roamingArrivalFromOpening(text,reply?.input,game.roamingLocations(place,reply?.input),game.findPlace) || place
+  }
+  async function roamingDuelCue(gameId,game,state,head) {
+    if (head.greeting || !head.settled || head.busy) return null
+    const previous = state.roamingDuel
+    if (previous?.textVersion===head.textVersion && previous.turn===head.turn) {
+      return previous.outcome ? null : {...previous,kind:'duel',roaming:true,resume:true}
+    }
+    if (state.battle) return null
+    const reply = await tavern.getTurn({gameId,turn:head.turn})
+    const offer = roamingDuelOffer(reply?.rawText || reply?.text)
+    if (!offer || !Object.hasOwn((await roamingIndex()).speakers,offer.label)) return null
+    const person = game.roamingDuelOpponent(offer.label)
+    return person ? {kind:'duel',roaming:true,person,...offer,turn:head.turn,textVersion:head.textVersion} : null
+  }
+  function recordRoamingDuel(game,state,head) {
+    const {rival,place,outcome,round,finalHit} = state.lastDuel
+    const result = {person:rival,label:game.personName(rival),place,outcome,round,finalHit,
+      finishedAt:head.turn,finishedVersion:head.textVersion}
+    state.lastDuel.roamingReported = true
+    state.roamingDuelResult = result
+    return result
+  }
+  tavern.onTurnSettled(async ({gameId,turn,textVersion,greeting})=>{
+    if (greeting) return
+    const game = await load()
+    const state = await get(gameId,game)
+    if (!state.roaming) return
+    const [story,previous,[reply]] = await Promise.all([
+      storyData(gameId,turn),storyData(gameId,turn-1),tavern.getHistory({gameId,from:turn,to:turn})
+    ])
+    const id = await roamingPlace(gameId,game,state,turn,story)
+    const fromPlace = await roamingPlace(gameId,game,state,turn-1,previous)
+    const roamingPlot = advanceRoamingPlot(previous.roamingPlot,{input:reply?.input,text:reply?.rawText || reply?.text,place:id,fromPlace,placeName:game.placeName})
+    await tavern.saveTurnData({gameId,turn,textVersion,data:{
+      ...story,roamingPlace:{id,turn,revision:state.travelRevision || 0},roamingPlot,
+      roamingPlotPerformance:plotPerformance(previous.roamingPlot,roamingPlot,id)
+    }})
+  })
   function sceneEntry(catalog,id) {
     if (!catalog || typeof id !== 'string' || !Object.hasOwn(catalog.rules,id)) throw Error('找不到这张场景插画。')
     return catalog.rules[id]
   }
-  const sceneRule = (state, scene, id) => state.cgConditions?.[id] || scene.condition
   tavern.handle(name + '/cg-settings',async ({gameId,id}) => {
     const [game,catalog] = await Promise.all([load(),scenes()])
-    const scene = sceneEntry(catalog,id), state = await get(gameId,game), rule = sceneRule(state,scene,id)
-    const story = await storyData(gameId)
+    const scene = sceneEntry(catalog,id), state = await get(gameId,game), rule = effectiveCgRule(state,scene,id)
+    const {turn} = await tavern.getTurnState({gameId})
+    const story = await storyData(gameId,turn)
+    const current = state.roaming ? {...state,place:await roamingPlace(gameId,game,state,turn,story)} : game.narrativeState(state,story.arrival)
+    const [reply] = state.roaming && turn > 0 ? await tavern.getHistory({gameId,from:turn,to:turn}) : []
+    const cast = state.roaming ? cgCast(reply?.rawText || reply?.text,rule.characters.map(id=>[id,game.personName(id)])) : undefined
     return {revision:state.revision,...rule,
-      eligible:game.sceneConditionHolds(state,story.trust || {},scene,rule),
+      eligible:game.sceneConditionHolds(current,story.trust || {},scene,rule,cast),
       characters:game.sceneCharacterNames(rule.characters),places:game.sceneConditionOptions()}
   })
-  tavern.stageCgPolicy?.({exclude:async ({gameId,turn}) => {
+  tavern.stageCgPolicy?.({exclude:async ({gameId,turn,text,input}) => {
     const catalog = await scenes()
     if (!catalog) return []
     const game = await load(), state = await get(gameId,game)
     const story = await storyData(gameId,Math.max(0,(Number(turn)||0)-1))
-    const current = game.narrativeState(state,story.arrival)
-    return Object.entries(catalog.rules).flatMap(([id,scene])=>
-      game.sceneConditionHolds(current,story.trust || {},scene,sceneRule(state,scene,id)) ? [] : [{packId:catalog.packId,assetId:id}])
+    const previousTurn = Math.max(0,(Number(turn)||0)-1)
+    const previousPlace = state.roaming ? await roamingPlace(gameId,game,state,previousTurn,story) : null
+    const current = state.roaming
+      ? {...state,place:roamingArrival(text,game.findPlace) ||
+          roamingArrivalFromOpening(text,input,game.roamingLocations(previousPlace,input),game.findPlace) || previousPlace}
+      : game.narrativeState(state,story.arrival)
+    const rows = Object.entries(catalog.rules).map(([id,scene])=>[id,scene,effectiveCgRule(state,scene,id)])
+    const ids = new Set(rows.flatMap(([,scene,rule])=>[scene.owner,...rule.characters]))
+    const cast = state.roaming ? cgCast(text,[...ids].map(id=>[id,game.personName(id)])) : undefined
+    return rows.flatMap(([id,scene,rule])=>{
+      const actions = locatedCg[id]?.actions
+      return (!actions || actions.some(action=>text?.includes(action))) &&
+        game.sceneConditionHolds(current,story.trust || {},scene,rule,cast) ? [] : [{packId:catalog.packId,assetId:id}]
+    })
   }})
   tavern.handle(name + '/ready', () => true)
   tavern.handle(name + '/rivals', async ({gameId}) => {
@@ -65,53 +137,156 @@ export function apply(ctx) {
     const game = await load()
     return game.deckView(await get(gameId,game))
   })
-  tavern.handle(name + '/view', async ({ gameId }) => {
+  tavern.handle(name + '/view', async ({ gameId, table }) => {
     const game = await load()
-    const [state,story] = await Promise.all([get(gameId,game),storyData(gameId)])
-    return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads)
+    const headPromise = tavern.getTurnState({gameId})
+    const [state,head,record] = await Promise.all([get(gameId,game),headPromise,
+      headPromise.then(({turn})=>turn>0 ? tavern.readTurnData({gameId,turn}) : null)])
+    const story = record?.data || {}
+    if (state.roaming) {
+      const [place,duelCue] = await Promise.all([
+        roamingPlace(gameId,game,state,head.turn,story),
+        table && !state.battle ? roamingDuelCue(gameId,game,state,head) : null
+      ])
+      return {...game.project({...state,place}),duelCue}
+    }
+    const campaign = state.campaign
+    const saved = story.campaignNote
+    let note = saved?.action && record.turn!==head.turn ? {...saved,action:undefined} : saved
+    if (head.settled && head.turn>campaign?.stageTurn && !note?.action) {
+      const candidates = campaignInputActions(campaign)
+      if (candidates.length) {
+        // Default DSHT settings may skip model settlement. Offer one confirmation for clear input.
+        const [row] = await tavern.getHistory({gameId,from:head.turn,to:head.turn})
+        const clauses = row?.input?.split(/[，,。！？!?；;\n]/u).map(line=>line.trim()) || []
+        const matches = candidates.filter(({pattern})=>clauses.some(line=>pattern.test(line)))
+        if (matches.length===1) note = {id:campaign.next,facts:campaignNotes(campaign,note),action:matches[0].id}
+      }
+    }
+    return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads, note)
   })
-  tavern.handle(name + '/cue', async ({gameId,turn,kind}) => {
+  tavern.handle(name + '/scene-reply', async ({gameId,turn,textVersion}) => {
+    const reply = await tavern.getTurn({gameId,turn})
+    return reply?.textVersion === textVersion ? reply.text : null
+  })
+  tavern.handle(name + '/plot-journal', async ({gameId}) => {
+    const game = await load()
+    const [state,head] = await Promise.all([get(gameId,game),tavern.getTurnState({gameId})])
+    if (!state.roaming) return null
+    const story = await storyData(gameId,head.turn)
+    const place = await roamingPlace(gameId,game,state,head.turn,story)
+    return {...plotJournal(story.roamingPlot,game.placeName,place),busy:head.busy || Boolean(state.battle)}
+  })
+  tavern.handle(name + '/scene-history', async ({gameId,scene}) => {
+    const game = await load()
+    const [state, head] = await Promise.all([get(gameId,game),tavern.getTurnState({gameId})])
+    const book = state.campaign
+    if (!book || typeof scene !== 'string' || book.next !== scene || book.paused ||
+      !Number.isInteger(book.stageTurn)) return []
+    const spans = [...(book.stageSpans || []),[book.stageTurn+1,head.turn]]
+    const ranges = []
+    let remaining = 8
+    let through = head.turn
+    for (const [first,last] of spans.toReversed()) {
+      const to = Math.min(last,through)
+      if (first > to) continue
+      const from = Math.max(first,to-remaining+1)
+      ranges.unshift({from,to})
+      through = from-1
+      remaining -= to-from+1
+      if (!remaining) break
+    }
+    const rows = (await Promise.all(ranges.map(range=>tavern.getHistory({gameId,...range})))).flat()
+    return rows.filter(row=>row.input?.trim() && row.text?.trim()).map(({turn,input,text})=>({turn,input,text}))
+  })
+  async function roundCues({gameId,turn}) {
     const head = await tavern.getTurnState({gameId})
-    if (!Number.isInteger(turn) || turn < 1 || turn !== head.turn || !head.settled || head.busy) return null
+    if (!Number.isInteger(turn) || turn < 1 || turn !== head.turn || head.generating) return {}
+    const ready = head.settled && !head.busy
     const game = await load()
     const [state, record] = await Promise.all([get(gameId,game),tavern.readTurnData({gameId,turn})])
-    if (state.battle) return null
-    if (kind === 'commission') return game.availableCommission(state)
-      ? {kind:'commission',textVersion:head.textVersion} : null
-    const data = record?.turn === turn && record.textVersion === head.textVersion ? record.data : null
-    if (kind === 'story') {
-      const book = currentLetter(state.letter,data?.book)
-      const story = letterScene(book,state.place)
-      if (story.ended || !story.here || (!head.greeting && !book)) return null
-      return {kind:'story',opening:!book,textVersion:head.textVersion}
+    const current = record?.turn===turn && record.textVersion===head.textVersion ? record.data : null
+    if (state.roaming) {
+      const plot = current?.roamingPlotPerformance
+      const duel = ready ? await roamingDuelCue(gameId,game,state,head) : null
+      if (!current && !head.greeting && !duel) return {primary:{plotPending:true}}
+      return {primary:plot ? {...duel,textVersion:head.textVersion,plot} : duel}
     }
-    let cue = data?.cue
-    if (cue?.kind === 'commission') return null
+    if (!ready || state.battle) return {}
+    const cues = {}
+    const {textVersion} = head
+    if (game.availableCommission(state)) cues.commission = {kind:'commission',textVersion}
+    if (state.campaign?.next || head.greeting) cues.story = {kind:'story',opening:!state.campaign,textVersion}
+    let cue = current?.cue
+    if (cue?.kind === 'commission') return cues
     if (!cue && head.greeting && !state.lakePractice) {
       const [greeting] = await tavern.getHistory({gameId,from:turn,to:turn})
       const opening = game.authoredOpening(greeting?.rawText || greeting?.text)
       if (opening?.person === 'Klee' && state.place === opening.place) cue = {kind:'duel',person:opening.person}
     }
-    if (!cue) return null
+    if (!cue) return cues
     const actor = game.companions(state).find(person=>person.id===cue.person)
-    return actor ? {kind:cue.kind,person:actor.id,label:actor.label,textVersion:head.textVersion} : null
+    if (actor) cues.primary = {kind:cue.kind,person:actor.id,label:actor.label,textVersion}
+    return cues
+  }
+  tavern.handle(name + '/round-cues', roundCues)
+  tavern.handle(name + '/cue', async args => {
+    const key = ['story','commission'].includes(args.kind) ? args.kind : 'primary'
+    return (await roundCues(args))[key] ?? null
   })
   async function act({ gameId, revision, action }) {
     // Compare against disk inside the per-session queue, including after reload.
     const write = (pending.get(gameId) || Promise.resolve())
       .catch(() => {})
       .then(async () => {
-        const game = await load(),
-          state = await get(gameId, game)
+        const game = await load()
+        const [state,head] = await Promise.all([get(gameId,game),tavern.getTurnState({gameId})])
         if (state.revision !== revision) throw Error('旅程已在另一处更新，请刷新面板。')
-        const story = await storyData(gameId)
+        const campaign = state.campaign
+        const changesScene = action?.type === 'campaign-start' || action?.type === 'campaign-advance'
+          || action?.type === 'campaign-focus' && state.campaign?.paused !== action.paused
+        if (changesScene && head.busy) throw Error('请等当前一轮演完，再调整主线场景。')
+        const story = await storyData(gameId, head.turn)
+        if (state.roaming) state.place = await roamingPlace(gameId,game,state,head.turn,story)
+        if (action?.type==='roaming-duel-report') {
+          if (!state.roaming || state.battle || !state.lastDuel?.outcome) throw Error('找不到可以带回舞台的牌局。')
+          if (!state.lastDuel.roamingReported) {
+            // Older saves may already carry a contextual result for the same finished game.
+            const previous = state.roamingDuel
+            if (previous?.outcome && previous.person===state.lastDuel.rival && previous.outcome===state.lastDuel.outcome &&
+              previous.round===state.lastDuel.round && previous.place===state.lastDuel.place && previous.finishedAt===head.turn) {
+              state.lastDuel.roamingReported = true
+            } else recordRoamingDuel(game,state,head)
+            state.revision++
+            await tavern.saveGameData({gameId,data:state})
+          }
+          return game.project(state)
+        }
+        if (action?.type==='roaming-duel') {
+          const cue = state.roaming && await roamingDuelCue(gameId,game,state,head)
+          if (!cue || cue.resume || cue.person!==action.id || cue.textVersion!==action.textVersion)
+            throw Error('这轮的牌局邀约已变化，请回舞台继续。')
+          state.roamingDuel = {person:cue.person,label:cue.label,turn:cue.turn,textVersion:cue.textVersion,place:state.place}
+        }
+        const wasDuel = state.battle?.round?.state.duel ?? state.battle?.state?.duel
+        const storyBattle = wasDuel && state.roamingDuel && !state.roamingDuel.outcome
         if (action?.type === 'cg-condition') {
           sceneEntry(await scenes(),action.id)
           action = {...action,rule:game.normalizeSceneCondition(action.rule)}
         }
-        game.act(state, action, story.trust, story.book)
+        game.act(state, action, story.trust, story.book, story.campaignNote)
+        if (state.roaming && wasDuel && !state.battle && state.lastDuel) {
+          const result = recordRoamingDuel(game,state,head)
+          if (storyBattle && result.person===state.roamingDuel.person)
+            state.roamingDuel = {...state.roamingDuel,outcome:result.outcome,round:result.round,finishedAt:head.turn,finalHit:result.finalHit}
+        }
+        const nextCampaign = state.campaign
+        if (head.busy && campaign?.paused!==nextCampaign?.paused) throw Error('请等当前一轮演完，再离开主线地点。')
+        if (nextCampaign?.paused && !campaign?.paused && Number.isInteger(campaign?.stageTurn) && campaign.stageTurn<head.turn)
+          nextCampaign.stageSpans = [...(campaign.stageSpans || []),[campaign.stageTurn+1,head.turn]].slice(-8)
+        if (changesScene && nextCampaign?.next && !nextCampaign.paused) nextCampaign.stageTurn = head.turn
         await tavern.saveGameData({ gameId, data: state })
-        return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads)
+        return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads, story.campaignNote)
       })
     pending.set(gameId, write)
     try {
@@ -133,11 +308,50 @@ export function apply(ctx) {
     if (action !== 'resonate' && action !== 'encounter') throw Error('此操作无法从地图触发。')
     return act({gameId,revision,action:{type:action}})
   })
+  tavern.promptSection({name:'roaming-direction',text:async ({gameId})=>
+    (await get(gameId,await load())).roaming ? '【提瓦特漫游】\n'+roamingDirection : ''})
   tavern.turnSection({
     name: 'journey',
+    position: 'last',
     text: async ({ gameId, turn, input }) => {
       const game = await load()
       const [state,story] = await Promise.all([get(gameId,game),storyData(gameId,turn)])
+      if (state.roaming) {
+        const place = await roamingPlace(gameId,game,state,turn,story)
+        const locations = game.roamingLocations(place,input)
+        const pressure = roamingPressure(game.localRegion(place))
+        const {speakers,lore} = await roamingIndex()
+        const previous = await storyData(gameId,turn-1)
+        const progress = previous.roamingPlot
+        const plot = plotPrompt(progress,input,game.placeName(place),game.placeName)
+        const current = plot ? plotScene(progress) : null
+        const named = input ? Object.keys(speakers).filter(person=>input.includes(person)) : []
+        const destinations = input ? locations.filter(location=>input.includes(location)).slice(0,3) : []
+        const people = [...new Set([...named,...destinations.flatMap(location=>game.roamingResidents(game.findPlace(location))),
+          ...(current ? [current.speaker,...(current.cast || [])] : []),
+          ...game.roamingResidents(place)])].slice(0,8)
+        const roster = people.flatMap(person=>{
+          if (!Object.hasOwn(speakers,person)) return []
+          const {id,emotions} = speakers[person]
+          return [id+'|'+person+'  表情：'+emotions.join('、')]
+        })
+        const placeName = game.placeName(place)
+        const grounded = [...new Set([placeName,...destinations,...people.slice(0,4)])]
+          .filter(label=>Object.hasOwn(lore,label)).map(label=>label+'：'+lore[label])
+        const duel = state.roamingDuelResult || state.roamingDuel
+        const result = duel?.outcome && duel.finishedAt+1===turn && await tavern.getTurn({gameId,turn:duel.finishedVersion ? duel.finishedAt : duel.turn})
+        const receipt = result && result.textVersion===(duel.finishedVersion || duel.textVersion)
+          ? '\n'+roamingDuelReceipt(duel,game.placeName(duel.place)) : ''
+        return '【漫游现场】\n确认的地点：'+placeName+'。简短动作也要交代可用的发现、现场反应和实际变化。只观察时，保持玩家原来的站位。角色可以开条件，实际交付、付款与承诺等玩家明说。'+
+          (pressure?'\n当地背景，按本局时序和玩家关心的事取用：'+pressure:'')+
+          '\n舞台地点名：'+[...new Set([placeName,...locations])].join('、')+'。从玩家最后实际行动或说话的地标开场。若地点变了，先单独写一行〔抵达：完整地点名〕，再写现场。'+
+          (grounded.length?'\n本轮参考资料，以实际到场和经历为准。\n'+grounded.join('\n'):'')+
+          (plot?'\n'+plot:'')+
+          receipt+
+          (roster.length?'\n本轮可能遇到的人物。按实际到场情况使用；台词另起一段写成气泡，照抄下面的标识和人名。\n'+roster.join('\n'):'')
+      }
+      const campaign = campaignPrompt(state.campaign,game.placeName,story.campaignNote)
+      if (campaign) return campaign
       const scene = game.narrativeState(state,story.arrival), cast = game.companions(scene)
       const threads = story.threads || []
       const available = availableThreads(threads,cast)
@@ -154,6 +368,7 @@ export function apply(ctx) {
       return (
         '【提瓦特旅程】' +
         game.description(scene, story.trust, story.memories) + '\n'+loreIndex+'\n'+game.castBackground(scene,input) +
+        game.commissionPrompt(state) +
         '\n'+letterPrompt(currentLetter(state.letter,story.book),scene.place,input,game.placeName,turn)+
         (personal.length?'\n【伙伴自己的事】\n'+personal.join('\n'):'')+
         '\n当玩家把注意力给某位伙伴，从其职业、已知关系和本局的实际经历中发展她自己的难题。主线和人物故事各自等待玩家，别同时抛出多件差事。人物不在场就留待相见。未经历的材料只在玩家触及时逐步演出，不预演下一幕。'+
@@ -161,11 +376,22 @@ export function apply(ctx) {
       )
     }
   })
+  tavern.compactionSection({name:'roaming-continuity',text:async ({gameId})=>{
+    if (!(await get(gameId,await load())).roaming) return ''
+    return '保留玩家亲自交代的称谓和来历、最近确实抵达的地点和在场人物。记下正在处理的事及其现状，包括随身的重要物件、尚待履行的承诺、约定的报酬和已经发生的结果。保留改变本局局势的证据、关系与时间顺序。区分玩家放下的线索、旁人转述的消息和已核实的事实。'
+  }})
   tavern.settlementSection({
     name: 'trust',
     text: async ({gameId,turn}) => {
       const game=await load()
       const [stored,previous]=await Promise.all([get(gameId,game),storyData(gameId,turn-1)])
+      if (stored.roaming) return ''
+      if (stored.campaign?.next && !stored.campaign.paused) {
+        const routes = campaignActions(stored.campaign)
+        return '本轮在「循迹提瓦特」。如有新线索、实际行动及其结果、达成的约定或关系转折，调用一次 teyvat_trust，fact 用 100 字以内记录已经发生的事。'+
+          (routes.length ? '\n玩家本轮明确决定下列行动时，同时写 campaign_action，只填对应 ID：'+routes.map(action=>action.id+'='+action.label).join('；')+'。否定、猜测或 NPC 的提议都不算决定。换景的结果尚未发生；若没有已经发生的事实，可以只填 campaign_action。' : '')+
+          '闲聊时跳过。'
+      }
       const state=game.narrativeState(stored,previous.arrival)
       const chapter=letterScene(currentLetter(stored.letter,previous.book),state.place)
       const threads=previous.threads || []
@@ -181,15 +407,17 @@ export function apply(ctx) {
   })
   tavern.settlementTool({
     name: 'teyvat_trust',
-    description: '记录本轮实际抵达、记忆、信赖变化或末尾明确邀约。礼物已在背包中结算。',
+    enabledFor:async ({gameId})=>!(await get(gameId,await load())).roaming,
+    description: '记录本轮实际抵达、记忆、信赖变化或末尾明确邀约。编年可记录见闻和待玩家确认的舞台行动。',
     parameters: {
       type: 'object',
       properties: {
         destination: { type: 'string', description:'本轮实际抵达的完整中文地点名。' },
         character: { type: 'string', description:'在场伙伴的中文名字。' },
-        invitation: {type:'string',enum:invitationKinds,description:'轮末明确邀请现在打牌、同行、引仙灵或做当地委托。'},
+        invitation: {type:'string',enum:invitationKinds,description:'轮末明确邀请现在打牌、同行或做当地委托。'},
         invitation_character: {type:'string',description:'发出邀约的在场伙伴的完整中文名字。'},
         fact: { type: 'string', maxLength: 100, description:'本轮确实发生的经历。' },
+        campaign_action:{type:'string',description:'编年中由玩家明确提出、待玩家确认的当前舞台行动 ID。'},
         letter_step:{type:'string',description:'本轮已实现的当前长篇节点，沿用结算说明中的名称。'},
         stage:{type:'string',enum:['open','advance','close'],description:'人物线开篇、推进或收束。'},
         thread:{type:'string',maxLength:24,description:'已有或新开的人物线名称。'},
@@ -200,6 +428,19 @@ export function apply(ctx) {
     async execute({ gameId, turn, textVersion, arguments: args = {} }) {
       const game = await load(),
         state = await get(gameId, game)
+      if (state.campaign?.next && !state.campaign.paused) {
+        const fact = typeof args.fact==='string' ? args.fact.trim() : ''
+        const action = args.campaign_action
+        if ((args.fact !== undefined && (!fact || fact.length>100)) || (!fact && !action) ||
+          (action !== undefined && !campaignActions(state.campaign).some(item=>item.id===action)) ||
+          Object.keys(args).some(key=>key!=='fact' && key!=='campaign_action'))
+          return {ok:false,error:'请记录 1 至 100 字的实际见闻，或填写当前可确认的舞台行动。'}
+        const {cue,campaignNote,...previous} = await storyData(gameId,turn-1)
+        const notes = campaignNotes(state.campaign,campaignNote)
+        const facts = fact ? [...notes.filter(note=>note!==fact),fact].slice(-3) : notes
+        await tavern.saveTurnData({gameId,turn,textVersion,data:{...previous,campaignNote:{id:state.campaign.next,facts,action}}})
+        return {ok:true}
+      }
       const place = args.destination ?? args.抵达地点
       const character = args.character ?? args.人物
       const memory = args.fact ?? args.记事
@@ -244,7 +485,7 @@ export function apply(ctx) {
       }
       const memories = previous.memories || []
       const updated = id && fact && !chapter && !letter ? [...memories.filter(m => m.person !== id || m.fact !== fact), { person: id, fact }].slice(-32) : memories
-      await tavern.saveTurnData({ gameId, turn, textVersion, data: { trust, memories: updated, threads, ...(book?{book}:{}), ...(arrival ? { arrival } : {}), ...(cue ? {cue} : {}) } })
+      await tavern.saveTurnData({ gameId, turn, textVersion, data: { trust, memories: updated, threads, ...(book?{book}:{}), ...(arrival ? { arrival } : {}), ...(cue ? {cue} : {}), ...(previous.campaignNote ? {campaignNote:previous.campaignNote} : {}) } })
       return { ok: true }
     }
   })

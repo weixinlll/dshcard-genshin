@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="dsh-stage-plugin-panel" content="dsh-card-silly-teyvat/PAGE_PANEL">
+<title>PAGE_LABEL</title>
+<style>
+  main{padding:1rem;color:var(--ink,CanvasText);font:1rem/1.5 var(--font,system-ui),sans-serif}
+  button{font:inherit;padding:.45em .9em;color:var(--accent-ink,ButtonText);background:var(--accent,ButtonFace);border:1px solid var(--accent,ButtonFace);border-radius:.4rem;cursor:pointer}
+  p:empty{display:none}
+</style>
+<main><button type="button" data-dsh-sound>PAGE_LABEL</button><p role="status"></p></main>
+<script>
+const button = document.querySelector('button')
+const status = document.querySelector('p')
+const theme = DshCardPage.data().theme
+Object.entries({ink:theme?.surfaceText,font:theme?.fontFamily,accent:theme?.accent,'accent-ink':theme?.accentText})
+  .forEach(([name,value])=>{ if (value) document.documentElement.style.setProperty('--'+name,value) })
+async function openPanel() {
+  button.disabled = true
+  try {
+    status.textContent = ''
+    await DshCardPage.openPluginPanel({plugin:'dsh-card-silly-teyvat',panelId:'PAGE_PANEL'})
+  } catch (error) {
+    status.textContent = error.message
+  } finally {
+    button.disabled = false
+  }
+}
+button.addEventListener('click',openPanel)
+window.addEventListener('load',openPanel,{once:true})
+</script>
+</html>

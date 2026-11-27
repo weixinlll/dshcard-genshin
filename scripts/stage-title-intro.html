@@ -1,0 +1,32 @@
+<style>
+  #teyvat-stage-intro{position:fixed;inset:0;z-index:9999;background:#fcfefa;transition:opacity 240ms ease-out}
+  #teyvat-stage-intro[hidden]{display:none}
+  #teyvat-stage-intro[data-leaving]{opacity:0;pointer-events:none}
+  #teyvat-stage-intro img{display:block;width:100%;height:100%;object-fit:contain}
+  #teyvat-stage-intro button{position:absolute;inset:auto 1.25rem 1.25rem auto;background:#fcfefa;color:#273343;border:1px solid #758093;padding:.55em .9em;border-radius:.3em;font:inherit}
+  @media(prefers-reduced-motion:reduce){#teyvat-stage-intro{display:none}}
+</style>
+<div id="teyvat-stage-intro">
+  <img src="data:image/png;base64,TEYVAT_INTRO_POSTER" alt="原神" fetchpriority="high" width="1280" height="720">
+  <button type="button">跳过开场</button>
+</div>
+<script>
+  (() => {
+    const intro = document.getElementById('teyvat-stage-intro')
+    const skip = intro.querySelector('button')
+    const land = document.getElementById('land')
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let leaving = false
+    const finish = async () => {
+      if (leaving) return
+      leaving = true
+      clearTimeout(timeout)
+      skip.disabled = true
+      await Promise.race([land?.decode().catch(() => {}),new Promise(resolve => setTimeout(resolve,450))])
+      intro.setAttribute('data-leaving','')
+      setTimeout(() => { intro.hidden = true },260)
+    }
+    const timeout = setTimeout(finish,900)
+    skip.addEventListener('click',finish,{once:true})
+  })()
+</script>
