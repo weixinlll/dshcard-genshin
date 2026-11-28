@@ -1,4 +1,6 @@
 import {readFile} from 'node:fs/promises'
+import {roamOpening} from '../plugin/roaming.mjs'
+import {mapCommissionSites} from '../plugin/map-commission-sites.mjs'
 
 const nativePageRuntime = '<meta name="dsh-stage-runtime" content="card-page">'
 const overview = {kind:'backgrounds',id:'teyvat-overview'}
@@ -20,13 +22,88 @@ function optimizeStagePages(pages) {
     if (!atlas.preload.some(ref=>ref.kind===overview.kind && ref.id===overview.id && !ref.variant && !ref.size)) atlas.preload.push(overview)
     atlas.html = replacePageCode(atlas.html,
       'let drawFrame = 0',
-      'let drawFrame = 0, detailEnabled = false')
+      'let drawFrame = 0, detailEnabled = false, activeTiles = 0\nconst visibleTiles = new Map()')
+    atlas.html = replacePageCode(atlas.html,
+      'function drawTiles({w,h,scale,left,top},level) {',
+      `function requestVisibleTiles() {
+  for (const [key,image] of visibleTiles) {
+    if (activeTiles >= 4) break
+    if (image.dataset.requested) continue
+    image.dataset.requested = 'true'
+    activeTiles++
+    const finish = () => { activeTiles--; scheduleDraw() }
+    image.onload = image.onerror = finish
+    if (bundledTiles.has(key)) {
+      page.asset({kind:'backgrounds',id:'tile-'+key.toLowerCase().replaceAll('_','-')})
+        .then(url=>{image.src=url},finish)
+    } else {
+      image.src = \`https://act-webstatic.hoyoverse.com/map_manage/map/2/\${tileVersion}/\${key}.webp\`
+    }
+  }
+}
+function drawTiles({w,h,scale,left,top},level) {`)
+    atlas.html = replacePageCode(atlas.html,
+      `        image.onload = scheduleDraw
+        if (bundledTiles.has(key)) page.asset({kind:'backgrounds',id:'tile-'+key.toLowerCase().replaceAll('_','-')}).then(url=>{image.src=url}).catch(()=>{})
+        else image.src = \`https://act-webstatic.hoyoverse.com/map_manage/map/2/\${tileVersion}/\${key}.webp\`
+      }`,
+      '      }\n      visibleTiles.set(key,image)')
+    atlas.html = replacePageCode(atlas.html,
+      '  while (tileCache.size>96) tileCache.delete(tileCache.keys().next().value)\n  return ready',
+      '  return ready')
     atlas.html = replacePageCode(atlas.html,
       'const base = drawTiles({w,h,scale,left,top},-2)\n  const high = detail > -2 ? drawTiles({w,h,scale,left,top},detail) : 0',
-      'const base = detailEnabled ? drawTiles({w,h,scale,left,top},-2) : 0\n  const high = detailEnabled && detail > -2 ? drawTiles({w,h,scale,left,top},detail) : 0')
+      `visibleTiles.clear()
+  const base = detailEnabled ? drawTiles({w,h,scale,left,top},-2) : 0
+  const high = detailEnabled && detail > -2 ? drawTiles({w,h,scale,left,top},detail) : 0
+  requestVisibleTiles()
+  if (tileCache.size > 96) {
+    for (const key of tileCache.keys()) {
+      if (!visibleTiles.has(key)) tileCache.delete(key)
+      if (tileCache.size <= 96) break
+    }
+  }`)
     atlas.html = replacePageCode(atlas.html,
       "mapImage.onload = scheduleDraw\npage.asset({kind:'backgrounds',id:'teyvat-overview'}).then(url => { mapImage.src = url }).catch(() => {",
       "function paintOverview() {\n  scheduleDraw()\n  requestAnimationFrame(() => requestAnimationFrame(() => { detailEnabled = true; scheduleDraw() }))\n}\nmapImage.onload = mapImage.onerror = paintOverview\npage.asset({kind:'backgrounds',id:'teyvat-overview'}).then(url => { mapImage.src = url }).catch(() => {\n  paintOverview()")
+    atlas.html = replacePageCode(atlas.html,
+      '<button type="button" id="encounter" hidden>寻找对手</button>',
+      '<button type="button" id="encounter" hidden>寻找对手</button>\n          <button type="button" id="commission" hidden>接下委托</button>')
+    atlas.html = replacePageCode(atlas.html,
+      '  for (const event of rivalEvents) {',
+      "  for (const offer of availableCommissions()) mark(offer.id,'commission')\n  for (const event of rivalEvents) {")
+    atlas.html = replacePageCode(atlas.html,'let indexedState, eventIndex',`const commissionPanels = new Map(${JSON.stringify(Object.entries(mapCommissionSites).map(([region,{id}])=>[id,'commission-'+region]))})
+const listedCommissions = [...commissionPanels.keys()].map(id=>({id}))
+const availableCommissions = () => current?.mapCommissions || listedCommissions
+let indexedState = null, eventIndex`)
+    atlas.html = replacePageCode(atlas.html,
+      "  return [\n    current?.destination?.id === point.id",
+      "  const job = availableCommissions().find(offer=>offer.id===point.id)\n  return [\n    job ? (job.active ? '正在追踪的协会委托' : '冒险家协会委托点') : '',\n    current?.destination?.id === point.id")
+    atlas.html = replacePageCode(atlas.html,
+      "  for (const id of ['resonate','encounter']) $(id).disabled = busy\n  $('travel')",
+      "  const commission = availableCommissions().find(offer=>offer.id===p?.id)\n  $('commission').hidden = !commission || Boolean(current?.battle)\n  $('commission').disabled = busy\n  $('commission').textContent = commission?.active ? '继续委托' : '查看委托'\n  for (const id of ['resonate','encounter']) $(id).disabled = busy\n  $('travel')")
+    atlas.html = replacePageCode(atlas.html,
+      "if (typeof page.callPlugin !== 'function') {\n    $('filter-events').hidden = true",
+      "if (typeof page.callPlugin !== 'function') {\n    $('filter-events').disabled = false")
+    atlas.html = atlas.html.replaceAll("method:'view'}","method:'view',params:{atlas:true}}")
+    atlas.html = replacePageCode(atlas.html,
+      "$('encounter').onclick = () => localAction('encounter')",
+      `$('encounter').onclick = () => localAction('encounter')
+$('commission').onclick = async () => {
+  const job = availableCommissions().find(offer=>offer.id===selected?.id)
+  if (!job || busy) return
+  busy = true
+  const trigger = $('commission')
+  trigger.disabled = true
+  try {
+    await page.openPluginPanel({plugin,panelId:commissionPanels.get(job.id) || 'commission'})
+  } catch (error) {
+    $('status').textContent = error.message || '暂时无法打开委托。'
+  } finally {
+    busy = false
+    trigger.disabled = false
+  }
+}`)
   }
 
   const wardrobe = pages.find(page=>page.id==='wardrobe')
@@ -46,27 +123,46 @@ function optimizeStagePages(pages) {
   }
 }
 
-export async function addRoamingStagePages(stage, introPoster) {
+export function roamingEntrance(videoId) {
+  return {schema:'dsh.entrance/1',label:'原神',background:'white',focus:[0.5,0.5],
+    palette:{white:'#ffffff'},layers:{video:{asset:videoId,audio:false},flash:{color:'white'}},
+    phases:[
+      {id:'title',ms:1050,tracks:{video:[[0,1]],videoRate:[[0,1]]}},
+      {id:'cover',ms:100,cover:true,tracks:{video:[[0,1]],videoRate:[[0,1]]}},
+      {id:'stage',ms:100,tracks:{video:[[0,1]],fade:[[0,1],[.99,1],[1,0]]}}
+    ],skip:{flashMs:160,handoffMs:220},still:{phase:'title',at:0.5},reducedMs:100}
+}
+
+export async function addRoamingStagePages(stage, introPoster, openings = [roamOpening]) {
   const panel = await readFile(new URL('./stage-panel-page.html',import.meta.url),'utf8')
+  const panelPage = (label,id)=>panel.replaceAll('PAGE_LABEL',label).replaceAll('PAGE_PANEL',id)
   stage.pages = stage.pages.filter(page=>page.id!=='plot-journal')
   stage.pages.unshift({id:'plot-journal',label:'主线记录',icon:'folder',shortcut:'j',menu:true,size:'window',
-    html:panel.replaceAll('PAGE_LABEL','主线记录').replaceAll('PAGE_PANEL','plot-journal')})
+    html:panelPage('主线记录','plot-journal')})
 
-  // Hosts that understand the declaration can open the native panel directly.
-  const table = stage.pages.find(page=>page.id==='chapter')
-  if (table && !table.html.includes('dsh-stage-plugin-panel')) {
-    const declaration = '<meta name="dsh-stage-plugin-panel" content="dsh-card-silly-teyvat/table">'
-    table.html = table.html.replace('<meta charset="utf-8">','<meta charset="utf-8">\n'+declaration)
+  const panels = {chapter:'table',journey:'journey-scene',companions:'journey'}
+  for (const page of stage.pages.filter(page=>panels[page.id])) {
+    page.html = panelPage(page.label,panels[page.id])
+    if (page.size==='full') page.closeControl = 'page'
   }
 
-  const template = await readFile(new URL('./stage-title-intro.html',import.meta.url),'utf8')
-  const intro = template.replace('TEYVAT_INTRO_POSTER',introPoster.toString('base64'))
+  const [titleTemplate,introTemplate] = await Promise.all(['stage-title.html','stage-title-intro.html']
+    .map(file=>readFile(new URL('./'+file,import.meta.url),'utf8')))
+  const intro = introTemplate.replace('TEYVAT_INTRO_POSTER',introPoster.toString('base64'))
+  const startingScenes = JSON.stringify(openings.map(({title,summary,label,place},index)=>
+    ({id:index ? 'alternate:'+(index-1) : 'primary',title,summary,label,place})))
+  stage.openingSetup = {version:2,title:'旅人资料',fields:[
+    {key:'player_name',type:'name',label:'你的名字',maxLength:40},
+    {key:'identity',type:'text',label:'你的身份或来历',maxLength:160,variable:'teyvat_roaming_identity'}
+  ],message:'本局旅人的名字是「{{user}}」，自述来历为「{identity|尚未说明}」。'}
   for (const page of stage.pages.filter(page=>['title','title-resume'].includes(page.id))) {
-    page.html = page.html.replace(/<style>\s*#teyvat-stage-intro\b[\s\S]*?<\/script>/gu,'')
-    if (page.id==='title') {
-      page.html = page.html.replace(/<\/body>/i,intro+'\n</body>')
-      if (!page.html.includes('id="teyvat-stage-intro"')) page.html += intro
-    }
+    const land = page.html.match(/<img\b(?=[^>]*\bid="land")[^>]*\bsrc="(data:image\/[\w+.-]+;base64,[\w+/=]+)"/u)?.[1] || ''
+    const opening = page.id==='title'
+    if (opening) page.opening = true
+    if (opening) delete page.showOn
+    delete page.initial
+    page.html = titleTemplate.replace('TEYVAT_TITLE_OPENING',String(opening))
+      .replace('TEYVAT_TITLE_SCENES',startingScenes).replace('TEYVAT_TITLE_LAND',land).replace('TEYVAT_TITLE_INTRO',opening ? intro : '')
   }
   optimizeStagePages(stage.pages)
 }

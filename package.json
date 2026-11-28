@@ -1,6 +1,6 @@
 {
   "name": "dshcard-genshin",
-  "version": "1.21.21",
+  "version": "1.21.26",
   "private": true,
   "type": "module",
   "scripts": {

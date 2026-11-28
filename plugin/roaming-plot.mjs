@@ -1,4 +1,6 @@
 import {acts} from './campaign-acts.mjs'
+import {northernActs} from './northern-plot.mjs'
+import {plotCgDirections} from './stage-cg.mjs'
 
 const chapters = {
   mondstadt:'蒙德序章',liyue:'璃月第一章',inazuma:'稻妻第二章',sumeru:'须弥第三章'
@@ -6,6 +8,7 @@ const chapters = {
 const alternateRoutes = new Set(['attack-air','attack-shelter','sumeru-track','sumeru-desert-talk'])
 const openingLeads = {
   shore:'可莉，从这里去蒙德城该走哪条路？',
+  'mondstadt-statue':'我沿派蒙指的路往星落湖的七天神像走，看看队伍在那里发现了什么。',
   'mondstadt-forest':'我沿湖往低语森林走。听见动静时，我先停在能看清林子的位置。',
   scout:'我沿大路继续往蒙德走，看看前面的巡逻骑士是不是需要帮忙。',
   wings:'我去蒙德喷泉广场找安柏，问她带来的风之翼是怎么用的。',
@@ -86,13 +89,50 @@ const laterActs = [
 
 const scenes = Object.entries(chapters).flatMap(([region,chapter]) =>
   acts[region].flatMap(([id,act,shot,speaker,, scene]) => alternateRoutes.has(id) ? [] :
-    [{id,chapter,act,shot,speaker,...scene}])).concat(laterActs)
+    [{id,chapter,act,shot,speaker,...scene}])).concat(laterActs,northernActs)
 const positions = new Map(scenes.map(({id},index)=>[id,index]))
+const shoreFishing = {
+  ...scenes[positions.get('shore')],
+  title:'望风海岸的钓线',
+  place:'map14-mondstadt-stormbearer-coast',
+  speaker:'派蒙',
+  cast:['派蒙','空','荧'],
+  shot:'潮水的泡沫退下去时，钓线突然往海里偏了一下。',
+  text:'两个月前，望风海岸的旅行者意外把派蒙从海里钓上来。派蒙后来成为向导。玩家可以见证那次相遇，也可以在当下陪她回岸边，由她按自己的记忆讲起。',
+  tension:'先把落水的人拉上岸才谈缘由。旅伴可以在旁接应、递绳或单纯旁观。玩家可以自己选择是否下水或者帮忙。',
+  lore:'钓起派蒙的是原作旅行者。只在玩家明确想钓鱼或帮忙时写出相应动作，保留旅行者与血亲的往事，别把两个月的相处当成刚刚发生。'
+}
+const fishingIntent = /(?:钓|捞|救).{0,8}派蒙|派蒙.{0,12}(?:钓|捞|落水|怎么认识)|望风海岸|流浪者的足迹/u
 
 export function plotScene(progress) {
-  if (progress?.next === null) return undefined
+  if (progress?.next === null) {
+    const lastWitness = positions.get(progress.witnesses?.at(-1)?.[0])
+    const lastNote = scenes.findIndex(scene=>progress.last?.startsWith(scene.title+'：'))
+    const completed = lastWitness ?? lastNote
+    return completed >= 0 ? scenes[completed+1] : undefined
+  }
   return scenes[positions.get(progress?.next) ?? 0]
 }
+
+function selectedScene(progress,input) {
+  const current = plotScene(progress)
+  if (!input || pausePlot.test(input)) return {scene:current}
+  const clause = input.split(/[。！？；!?;\n]/u).find(part=>!declining.test(part) &&
+    /(?:从.{1,30}(?:开始|接起|开始体验)|(?:体验|重访|重走|回顾|开启|转到|切到).{1,30})/u.test(part))
+  const chapterTarget = clause && (scenes.find(scene=>clause.includes(scene.act.replace(/^(?:序奏|第.幕|间章第.幕) · /u,''))) ||
+    scenes.find(scene=>clause.includes(scene.chapter) || clause.includes(scene.chapter.replace(/^.+?(第[一二三四五七]章)$/u,'$1')) ||
+      scene.chapter=== '挪德卡莱 · 空月之歌' && clause.includes('空月之歌')))
+  const forestTarget = current?.id==='mondstadt-statue' && input.split(/[。！？；!?;\n]/u).some(part=>
+    !declining.test(part) && /(?:去|往|进|走进|赶到|直接到).{0,12}低语森林/u.test(part)) && scenes[positions.get('mondstadt-forest')]
+  const target = chapterTarget || forestTarget
+  const scene = target || current
+  const fishing = scene?.id==='shore' && input.split(/[。！？；!?;\n]/u).some(part=>
+    !declining.test(part) && (fishingIntent.test(part) || progress?.shoreRoute==='fishing' &&
+      /钓线|落水|鱼竿|递绳|拉上岸|帮忙|继续|后来呢/u.test(part)))
+  return {scene:fishing ? shoreFishing : scene,explicit:Boolean(target),jump:Boolean(target && target.id!==current?.id)}
+}
+
+export const plotSceneForInput = (progress,input) => selectedScene(progress,input).scene
 
 function plotCue(progress, placeName, currentPlace) {
   const scene = plotScene(progress)
@@ -121,16 +161,19 @@ export function plotJournal(progress, placeName, currentPlace) {
   const completed = current ? positions.get(current.id) : scenes.length
   const notes = new Map(progress?.witnesses || [])
   const justCompleted = scenes[completed-1]
-  if (justCompleted && progress?.last && !notes.has(justCompleted.id))
+  if (!progress?.visitedOnly && justCompleted && progress?.last && !notes.has(justCompleted.id))
     notes.set(justCompleted.id,progress.last.replace(justCompleted.title+'：',''))
+  const recorded = progress?.visitedOnly ? scenes.filter(scene=>notes.has(scene.id)) : scenes.slice(0,completed)
   return {current,following:progress?.following===true,
-    completed:scenes.slice(0,completed).map(({id,chapter,act,title})=>({id,chapter,act,title,note:notes.get(id)}))}
+    completed:recorded.map(({id,chapter,act,title})=>({id,chapter,act,
+      title:id==='shore' && progress?.shoreRoute==='fishing' ? shoreFishing.title : title,note:notes.get(id)}))}
 }
 
 const pausePlot = /(?:不想(?:接|走|玩|跟|继续|体验)?.{0,5}主线|(?:暂停|放下|先不管|先不走|先不接|先不推|先不继续).{0,5}主线|(?:现在|今天)不.{0,8}主线)/u
 const startPlot = /(?:开始|接着|继续|体验|走|推进|进入|回到|追查).{0,8}(?:主线|蒙德序章)|蒙德序章.{0,8}(?:开始|继续|走起)/u
 const naturalLeads = {
   shore:/(?:怎么|哪条路|从哪|带路|指路|往哪|问路).{0,14}(?:蒙德|低语森林)|(?:蒙德|低语森林).{0,14}(?:怎么走|怎么去|走哪|哪条路|问路|带路|指个方向)/u,
+  'mondstadt-statue':/(?:去|走|找|问|靠近|看看|打听).{0,14}(?:七天神像|风神像|蒙德的路)|(?:神像|风元素).{0,8}(?:怎么|在哪里|共鸣)|跟.{0,8}(?:派蒙|荧).{0,8}(?:往山坡|进蒙德|去蒙德)/u,
   'mondstadt-forest':/(?:少年|巨龙|龙影|龙吟|林[中里间]的动静).{0,15}(?:看看|查看|观察|问|求证|靠近|做什么)|(?:看|问|查|靠近|跟上|听).{0,16}(?:少年|巨龙|龙影|龙吟|林[中里间]的动静)/u,
   scout:/(?:找|问|跟|帮|遇).{0,10}(?:安柏|巡逻骑士|侦察骑士)|(?:查|绕|看).{0,10}(?:路障|营地)/u,
   attack:/(?:看|问|查|帮|疏散|躲).{0,15}(?:风魔龙|龙灾|风暴|居民)/u
@@ -151,7 +194,7 @@ function plotAllowed(progress,input,scene,placeName,location) {
     if (naturalLeads[scene.id]?.test(clause)) return true
     if ((atScene || progress?.following) && followClue.test(clause)) return true
     if (scene.id!=='shore' && destination?.test(clause)) return true
-    const specificallyNamed = scene.title.length > 2 && clause.includes(scene.title)
+    const specificallyNamed = [scene.title,...(scene.clues || [])].some(word=>clause.includes(word))
     const related = (atScene || (place && clause.includes(place))) &&
       [scene.speaker,...(scene.cast || [])].some(person=>person && clause.includes(person))
     return Boolean(explore.test(clause) && (specificallyNamed || related))
@@ -159,17 +202,18 @@ function plotAllowed(progress,input,scene,placeName,location) {
 }
 
 const landmarkEffects = {
-  'mondstadt-forest':'wind',attack:'storm','dvalin-freedom':'wind',
+  'mondstadt-statue':'wind','mondstadt-forest':'wind',attack:'storm','dvalin-freedom':'wind',
   rite:'stone','liyue-osial':'tide','inazuma-signora':'thunder',
   'sumeru-repeat':'dream','sumeru-dreamer':'dream','fontaine-trial':'curtain',
   'fontaine-primordial':'tide','fontaine-poisson':'tide','fontaine-prophecy':'tide',
-  'natlan-war':'embers','natlan-ode':'embers'
+  'natlan-war':'embers','natlan-ode':'embers','nod-homecoming':'moon','winter-harbor':'frost'
 }
-const chapterEffects = {蒙德:'wind',璃月:'stone',稻妻:'thunder',须弥:'dream',枫丹:'tide',纳塔:'embers'}
+const chapterEffects = {蒙德:'wind',璃月:'stone',稻妻:'thunder',须弥:'dream',枫丹:'tide',纳塔:'embers',挪德:'moon',至冬:'frost'}
 
 export function plotPerformance(previous,next,place) {
-  const scene = plotScene(previous)
-  if (!scene || !next || previous?.next === next.next || next.witnesses?.at(-1)?.[0] !== scene.id) return null
+  if (!next?.witnesses || next.witnesses.length <= (previous?.witnesses?.length || 0)) return null
+  const scene = scenes[positions.get(next.witnesses.at(-1)?.[0])]
+  if (!scene) return null
   const before = scenes[positions.get(scene.id)-1]
   const newAct = before?.act !== scene.act
   const landmark = place===scene.place && landmarkEffects[scene.id]
@@ -201,18 +245,21 @@ function hasEvidence(text, note) {
 }
 
 export function plotPrompt(progress, input, location, placeName) {
-  const scene = plotScene(progress)
-  if (!scene || !plotAllowed(progress,input,scene,placeName,location)) return ''
+  const {scene,explicit,jump} = selectedScene(progress,input)
+  if (!scene || !(explicit || scene===shoreFishing || plotAllowed(progress,input,scene,placeName,location))) return ''
   const place = placeName(scene.place)
   return [
     '【可选主线 · '+scene.chapter+'／'+scene.act+'／'+scene.title+'】',
     '玩家始终是自己。旅行者是本局仍独立行动的人，驾驭元素、找血亲、赢下决斗等原作角色的经历归实际当事人。玩家可同行、帮忙、作证、拒绝或另寻办法。只让世界与人物执行各自实际发生的事。',
     '上次确认：'+(progress?.last || '尚无。这是初见，可莉在星落湖。'),
+    ...(jump ? ['玩家主动选择从这章或幕接起。先交代处境、人物目的以及怎样接触线索。跳过的事件可用可信消息说明，玩家没有亲历，也没有因此自动抵达。'] : []),
     '事件发生地：'+place+'。玩家现在位于'+location+'。跟着玩家实际选的路线走，抵达仍用抵达标记。玩家绕路或错过现场时，可以在后来遇到的目击者那里核实，也可以查看当事人留下的原始记录。玩家闲逛、打牌、陪喜欢的角色或处理无关差事时，照常演出且不写主线标记。',
     ...(scene.shot ? ['入场参考（若这段已经开演，接后续）：'+scene.shot] : []),
     '当前已知与人物动机：'+[scene.text,scene.tension,scene.lore].filter(Boolean).join(' '),
     '当前可能在场：'+[...new Set([scene.speaker,...(scene.cast || [])])].join('、')+'。场记里的分支、奖励、专属技能都按当前实际情况，只有实际发生才写成事实。',
-    ...(witnessPoints[scene.id] || scene.witness ? ['本场确认点：'+(witnessPoints[scene.id] || scene.witness)] : []),
+    ...(scene===shoreFishing ? ['本场确认点：亲眼看到旅行者把派蒙从海里救上来，或听派蒙本人说清她如何获救并成了向导。把当时的事和如今的相见写清。'] :
+      witnessPoints[scene.id] || scene.witness ? ['本场确认点：'+(witnessPoints[scene.id] || scene.witness)] : []),
+    ...(plotCgDirections[scene.id] ? ['本场画面参考：'+plotCgDirections[scene.id]] : []),
     '把玩家已经决定的行动演到有结果。一次明确的出行可以自然跨过途中小事；一次调查或交谈可以有几个连贯的发展。角色用自己的话交代有用线索，可以继续演玩家已经授权的动作及人物反应，到需要玩家作新决定时停下。原作事件按已确认的先后揭示。',
     '正文演出本场确认点后，另起一行写〔主线见证：'+scene.id+'｜正文里写出结果的原句〕。竖线后的内容优先逐字摘录正文中的一句实况，取6至60字。玩家人在别处且已从具名的亲历者或其原始记录取得结果时，正文先写清消息来源，另起一行写〔主线证词：'+scene.id+'｜正文中连同亲历者姓名和结果的原句〕。传闻、计划和未解决的事用〔主线在场：'+scene.id+'〕。一轮最多记一个事件，正文继续自然接戏。'
   ].join('\n')
@@ -239,10 +286,12 @@ function unmarkedShoreWitness(scene,place,text) {
 }
 
 export function advanceRoamingPlot(progress, {input,text,place,fromPlace = place,placeName = id=>id}) {
-  const scene = plotScene(progress)
+  const {scene,explicit,jump} = selectedScene(progress,input)
   if (!scene) return progress
-  const inactive = {...progress,next:scene.id,following:false}
-  if (!plotAllowed(progress,input,scene,placeName,placeName(fromPlace)) || typeof text !== 'string') return inactive
+  const visitedOnly = jump || progress?.visitedOnly
+  const inactive = {...progress,next:scene.id,following:false,...(visitedOnly ? {visitedOnly:true} : {}),
+    ...(scene===shoreFishing ? {shoreRoute:'fishing'} : {})}
+  if (!(explicit || scene===shoreFishing || plotAllowed(progress,input,scene,placeName,placeName(fromPlace))) || typeof text !== 'string') return inactive
   const markers = [...text.matchAll(plotMarker)]
   if (markers.length>1 || (markers.length===1 && markers[0][2]!==scene.id)) return inactive
   const [,kind,,quoted] = markers[0] || []
@@ -253,7 +302,9 @@ export function advanceRoamingPlot(progress, {input,text,place,fromPlace = place
   if (kind==='证词' && ![scene.speaker,...(scene.cast || []),...(additionalWitnesses[scene.id] || [])]
     .some(person=>quote.includes(person))) return active
   const prior = scenes[positions.get(scene.id)-1]
-  const witnesses = progress?.witnesses || (prior && progress?.last ? [[prior.id,progress.last.replace(prior.title+'：','')]] : [])
+  const witnesses = progress?.witnesses || (!jump && prior && progress?.last ? [[prior.id,progress.last.replace(prior.title+'：','')]] : [])
   return {next:scenes[positions.get(scene.id)+1]?.id ?? null,following:true,last:scene.title+'：'+quote,
+    ...(visitedOnly ? {visitedOnly:true} : {}),
+    ...(active.shoreRoute ? {shoreRoute:active.shoreRoute} : {}),
     witnesses:[...witnesses,[scene.id,quote]]}
 }

@@ -3,6 +3,7 @@ import { createTableAudio, readTableVolumes, readVoiceEnabled, writeVoiceEnabled
 import journeyCss from './journey-style.mjs'
 import plotJournalCss from './plot-journal-style.mjs'
 import {plotPerformanceElement} from './plot-performance.mjs'
+import {mapCommissionSites} from './map-commission-sites.mjs'
 
 window.__ModuleLoader__.load({
   id: 'dsh-card-silly-teyvat',
@@ -47,6 +48,7 @@ window.__ModuleLoader__.load({
     const locationMusic = __TEYVAT_LOCATION_MUSIC__
     const campaignPackId = __TEYVAT_CAMPAIGN_PACK_ID__
     const backdropHashes = __TEYVAT_BACKDROP_HASHES__
+    const plotCgs = __TEYVAT_PLOT_CGS__
     const figureStills = __TEYVAT_FIGURE_STILLS__
     const sceneAt = state => ({background:state.place,music:locationMusic[state.place],actors:state.stageActors})
     const travelTo = (state,id) => ({type:state.visited?.includes(id)?'travel':'explore',id})
@@ -1033,6 +1035,17 @@ window.__ModuleLoader__.load({
         }
         return offer
       }
+      function mapCommissionChoices(state,site) {
+        const active = state.commission?.active && state.commission
+        if (active?.id===site.id) return commissionChoices(state)
+        const closed = state.surveyed?.includes(site.id)
+        const text = closed ? '这处的委托已经交付。' : active
+          ? '你正在追踪「'+active.label+'」。可以继续这份委托，或放回后再来。'
+          : '协会在征集'+site.label+'的现场见闻。抵达后可以核查道路、询问当地人或安排巡查。'
+        const options = closed ? [] : active ? [{label:'查看正在进行的委托',next:commissionChoices}] :
+          [{label:'接下委托',action:{type:'accept-map-commission',id:site.id},next:commissionChoices}]
+        return stageActions(state,site.label+' · 协会委托',text,options)
+      }
       function commissionResult(state, place) {
         const person = state.party[1]?.label
         const patrolled = state.commissionReceipt?.method==='patrol'
@@ -1122,7 +1135,7 @@ window.__ModuleLoader__.load({
         if (after==='commission') return commissionChoices(state)
         return after ? outingChoices(state,after) : journeyChoices(state)
       }
-      return {arrivalOffer, campaignChoices, commissionChoices, invitationOffer, journeyChoices, outingChoices, storyChoices, rivalEntry}
+      return {arrivalOffer, campaignChoices, commissionChoices, mapCommissionChoices, invitationOffer, journeyChoices, outingChoices, storyChoices, rivalEntry}
     }
     function setStageScene(stage, state) {
       const {background,music,actors}=sceneAt(state)
@@ -1218,7 +1231,7 @@ window.__ModuleLoader__.load({
         lines:[...earlier,...improvisationLines(request.text,text)]}
     }
 
-    function Panel({ ui, gameId, openPage = '旅程', stage, stagePageId, reader, duelActor, storyDuelVersion }) {
+    function Panel({ ui, gameId, openPage = '旅程', stage, stagePageId, reader, duelActor, storyDuelVersion, commissionSite }) {
       const [requestedEntry] = React.useState(()=>stageEntryRequest?.gameId===gameId && stageEntryRequest.page===stage?.page ? stageEntryRequest : null)
       if (requestedEntry) openPage=requestedEntry.journal?'手记':'旅程'
       const stageLaunch = !reader && Boolean(stage?.borrow && stage?.openPage || stage?.offerChoices) &&
@@ -1305,7 +1318,7 @@ window.__ModuleLoader__.load({
         stageEntryRequest={gameId,page,...request}
         stage.openPage(page)
       }
-      const {arrivalOffer,campaignChoices,commissionChoices,invitationOffer,journeyChoices,outingChoices,storyChoices,rivalEntry} = journeyScenes({
+      const {arrivalOffer,campaignChoices,commissionChoices,mapCommissionChoices,invitationOffer,journeyChoices,outingChoices,storyChoices,rivalEntry} = journeyScenes({
         ui, gameId, stage, reader, fillInput, setView, resumeOnStage, alive,
         openJournal:tab=>{setJournalTab(tab);setPage('手记')}
       })
@@ -1383,6 +1396,7 @@ window.__ModuleLoader__.load({
         }
       }
       function entryOffer(state) {
+        if (commissionSite) return mapCommissionChoices(state,commissionSite)
         if (openPage==='主线' || stage?.section==='story') return campaignChoices(state)
         const person = stage?.section?.startsWith('outing:') && stage.section.slice(7)
         if (!person) return arrivalOffer(state,openPage==='委托'?'commission':null)
@@ -1744,9 +1758,11 @@ window.__ModuleLoader__.load({
             button(back.label,()=>select(back)),
             button(start.label,()=>select(start),false,{'data-start':''})))
       }
-      const table = showBattle && h(Table,{key:v.battle.number,ui,b:v.battle,act,boardRef,beat,roll,
-        lastEnemy:v.exchange?.findLast(event=>event.actorSide==='enemy'),
-        diceArt:Object.keys(bundledDice).length ? bundledDice : diceArt})
+      const table = showBattle && h(React.Fragment,null,
+        h(Table,{key:v.battle.number,ui,b:v.battle,act,boardRef,beat,roll,
+          lastEnemy:v.exchange?.findLast(event=>event.actorSide==='enemy'),
+          diceArt:Object.keys(bundledDice).length ? bundledDice : diceArt}),
+        (busy || error) && h('p',{className:'teyvat-table-feedback',role:error?'alert':'status'},error || '正在结算牌局…'))
       const trialTitle = campaignBattle && v.campaign.scene?.trial?.title
       const withdraw = campaignBattle && button('撤回剧情',()=>act({type:'campaign-withdraw'}))
       const readerDeck = tableReader && page==='牌组'
@@ -1782,7 +1798,7 @@ window.__ModuleLoader__.load({
             h('header',{className:'teyvat-workspace-head'},h('h2',null,readerDeck?'行动牌组':readerTableTitle),
               readerDeck ? button(v.battle?'继续牌局':'返回',()=>setPage('牌桌')) :
                 tableReader ? button('暂离牌局',reader.close) : withdraw),
-            error && h('p',{role:'alert'},error),
+            error && readerDeck && h('p',{role:'alert'},error),
             readerDeck ? (v.battle ? h(BattleDeck,{ui,gameId}) : h(Deck,{v,act,ui,initialCard:featuredCard})) : table)) :
         tableReader ? h(ReaderActions,{paused:reader.paused},resultContent ||
           h('p',{className:'teyvat-stage-notice',role:'status'},'正在摆好七圣牌桌…')) :
@@ -1802,7 +1818,8 @@ window.__ModuleLoader__.load({
               : h(React.Fragment,null,
                 offer.chapterPreview ? renderChapterPreview(offer.chapterPreview) : offerActions,
                 offer.primaryAction && renderAction(offer.primaryAction)),
-            reader.close && (routeHints || error) && button('回到原对白',reader.close,false,{className:'teyvat-stage-back'}))))
+            reader.close && (routeHints || error || commissionSite && !canImprovise) &&
+              button('回到原对白',reader.close,false,{className:'teyvat-stage-back'}))))
       const audioSetting = h(
           'label',
           null,
@@ -1838,7 +1855,7 @@ window.__ModuleLoader__.load({
           `),
         h('style', null, '.teyvat-journey{background:#202c3b;color:#f7efdc;border-radius:8px;color-scheme:dark}.teyvat-journey fieldset{border:1px solid #8a784d;border-radius:6px}.teyvat-journey legend{color:#efcf8f;padding:0 6px}.teyvat-journey button{border:1px solid #c4b795;background:#e6dfcd;color:#293345;padding:4px 10px;border-radius:16px}.teyvat-journey button:disabled{opacity:.5}.teyvat-journey button[aria-pressed=true]{background:#e8c984;outline:2px solid #c39742}.teyvat-collection{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}.teyvat-collection button{display:grid;align-content:start;padding:3px;border-radius:6px;overflow:hidden;font-size:.8em;min-width:0}.teyvat-collection img{width:100%;aspect-ratio:5/7;object-fit:cover;border-radius:4px}.teyvat-card-detail{padding:10px;border-left:2px solid #c4a974;margin-top:10px}.teyvat-card-detail button{margin-inline-end:7px}.teyvat-journey summary{cursor:pointer;padding-block:8px}.teyvat-journey button{min-height:40px}.teyvat-exchange{display:grid;gap:4px;margin-block:8px}.teyvat-exchange strong{font-weight:600}@media(prefers-reduced-motion:no-preference){.teyvat-exchange{animation:teyvat-exchange-in .24s ease-out}@keyframes teyvat-exchange-in{from{opacity:.4;transform:translateY(4px)}}}'),
         h('style',null,journeyCss),
-        error && h('div', { role: 'alert' }, error, ' ', button('刷新', refresh)),
+        error && !showBattle && h('div', { role: 'alert' }, error, ' ', button('刷新', refresh)),
         !v
           ? h('p', null, error ? '' : '正在读取旅程…')
           : h(
@@ -1904,21 +1921,35 @@ window.__ModuleLoader__.load({
             )
       )
     }
+    let lastPlotJournal
     function PlotJournal({ui,gameId,stage}) {
-      const [journal,setJournal] = React.useState()
+      const [journal,setJournal] = React.useState(()=>lastPlotJournal?.gameId===gameId ? lastPlotJournal.value : undefined)
       const [error,setError] = React.useState('')
+      const [checking,setChecking] = React.useState(true)
+      const [retry,setRetry] = React.useState(0)
+      const [expanded,setExpanded] = React.useState(false)
       React.useEffect(()=>{
         let active=true
         ui.callHost('dsh-card-silly-teyvat/plot-journal',{gameId}).then(
-          value=>{if(active) setJournal(value)},
-          failure=>{if(active) setError(failure.message)})
+          value=>{
+            if (!active) return
+            lastPlotJournal = {gameId,value}
+            setJournal(value)
+            setChecking(false)
+          },
+          failure=>{
+            if (!active) return
+            setError(failure.message || '暂时无法读取主线记录。')
+            setChecking(false)
+          })
         return ()=>{active=false}
-      },[ui,gameId])
+      },[ui,gameId,retry])
       const [writing,setWriting] = React.useState(false)
       async function follow() {
         setWriting(true)
         try {
           const latest=await ui.callHost('dsh-card-silly-teyvat/plot-journal',{gameId})
+          lastPlotJournal = {gameId,value:latest}
           if (!latest?.current || latest.busy || latest.current.id!==journal?.current?.id) return setJournal(latest)
           await stage.returnToInput(latest.current.draft)
         } catch (failure) {
@@ -1930,8 +1961,12 @@ window.__ModuleLoader__.load({
       const current=journal?.current
       return h('section',{className:'teyvat-plot-journal','aria-label':'主线记录'},
         h('style',null,plotJournalCss),
-        error && h('p',{role:'alert'},error),
-        journal===undefined && !error && h('p',{role:'status'},'正在读取主线记录…'),
+        error && h('p',{role:'alert'},error,' ',button('重试',()=>{
+          setChecking(true)
+          setError('')
+          setRetry(attempt=>attempt+1)
+        })),
+        checking && h('p',{role:'status'},journal===undefined ? '正在读取主线记录…' : '正在核对当前进度…'),
         journal===null && h('p',null,'这份存档使用较早的玩法。'),
         current && h('article',{className:'teyvat-journal-current'},
           h('figure',{className:'teyvat-journal-scene'},
@@ -1941,12 +1976,12 @@ window.__ModuleLoader__.load({
             h('small',null,current.chapter+' · '+current.act),
             h('h2',null,current.title),
             h('p',null,current.lead),
-            stage?.returnToInput && button('带线索回舞台',follow,writing || journal.busy),
+            stage?.returnToInput && button('带线索回舞台',follow,checking || writing || journal.busy || Boolean(error)),
             h('small',{className:'teyvat-journal-input-hint'},'也可以直接在舞台用自己的话调查。'))),
         journal && !current && h('p',null,'本版收录的主线已走完。'),
-        journal?.completed.length>0 && h('details',null,
+        journal?.completed.length>0 && h('details',{onToggle:event=>setExpanded(event.currentTarget.open)},
           h('summary',null,'已确认的事件 · '+journal.completed.length),
-          h('ol',null,...journal.completed.map(event=>h('li',{key:event.id},
+          expanded && h('ol',null,...journal.completed.map(event=>h('li',{key:event.id},
             h('strong',null,event.title),event.note && h('p',null,event.note))))),
         journal && !journal.completed.length && h('p',{className:'teyvat-journal-empty'},'已确认的事件 · 0'))
     }
@@ -1977,8 +2012,10 @@ window.__ModuleLoader__.load({
         cue = await ui.callHost('dsh-card-silly-teyvat/cue',args)
       }
       if (!cue) return null
-      const performance = cue.plot && {render:()=>plotPerformanceElement(h,cue.plot),
-        duration:cue.plot.title ? 1280 : 880,version:cue.textVersion}
+      const cg = cue.plot?.cg && plotCgs[cue.plot.cg]
+      const performance = cue.plot && {render:()=>plotPerformanceElement(h,cue.plot,
+        cg && !document.querySelector('.fork-gal-stage[data-cg-visible]') ? {name:cg.name,url:packImageUrl(cg.media)} : null),
+        duration:cg ? 2150 : cue.plot.title ? 1280 : 880,version:cue.textVersion}
       if (!cueLabels[cue.kind]) return performance ? {performance} : null
       return {performance,label:cueLabels[cue.kind](cue),run:async ({gameId: currentGame,stage})=>{
         if (currentGame!==gameId || !stage) return
@@ -2047,9 +2084,16 @@ window.__ModuleLoader__.load({
         })
         for (const [id,title,openPage] of [['story','主线剧情','主线'],['commission','协会委托','委托']]) {
           ui.registerPanel({
-            id,title,stage:true,stageOnly:true,stageSize:'full',stageReader:id==='story',
+            id,title,stage:true,stageOnly:true,stageSize:'full',stageReader:true,
             render: ({gameId,visible,stage,stagePageId,reader}) => visible === false ? null :
               h(Panel,{key:gameId,gameId,ui,stage,stagePageId,reader,openPage})
+          })
+        }
+        for (const [region,site] of Object.entries(mapCommissionSites)) {
+          ui.registerPanel({
+            id:'commission-'+region,title:site.label+'的委托',stage:true,stageOnly:true,stageSize:'full',stageReader:true,
+            render:({gameId,visible,stage,stagePageId,reader})=>visible===false ? null :
+              h(Panel,{key:gameId,gameId,ui,stage,stagePageId,reader,openPage:'委托',commissionSite:site})
           })
         }
         ui.registerPanel({

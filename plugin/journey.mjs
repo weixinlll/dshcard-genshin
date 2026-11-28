@@ -1,6 +1,7 @@
 import db from './catalog.mjs'
 import starts from './openings.mjs'
-import {roamOpening} from './roaming.mjs'
+import {coastOpening,roamOpening} from './roaming.mjs'
+import {mapCommissionSites} from './map-commission-sites.mjs'
 import art from './art.mjs'
 import * as rules from './rules.mjs'
 import { invitations, invitationView, advanceInvitation } from './invitations.mjs'
@@ -267,6 +268,11 @@ function commissionOffer(s) {
   }
   return best
 }
+export function mapCommissions(s) {
+  if (s.battle) return []
+  if (s.commission) return [{id:s.commission,active:true}]
+  return Object.values(mapCommissionSites).filter(({id})=>!s.commissionReports?.[id]).map(({id})=>({id,active:false}))
+}
 export function availableCommission(s) {
   return s.battle ? null : s.commission || commissionOffer(s)
 }
@@ -300,6 +306,7 @@ function finishCommission(s, method) {
 }
 export function authoredOpening(greeting) {
   const message = greeting?.trim()
+  if (message?.startsWith(coastOpening.text.split('\n')[0])) return coastOpening
   if (message?.startsWith(roamOpening.text.split('\n')[0])) return roamOpening
   return message ? starts.find(s => s.text === message || s.legacyText === message || s.previousText === message) : undefined
 }
@@ -307,7 +314,8 @@ export function initial(greeting) {
   const start = authoredOpening(greeting) || starts[0]
   return {
     version: 1,
-    ...(start===roamOpening ? {roaming:true} : {}),
+    ...(start===roamOpening || start===coastOpening ? {roaming:true} : {}),
+    ...(start.plot ? {roamingPlot:structuredClone(start.plot)} : {}),
     revision: 0,
     place: start.place,
     visits: { [start.place]: 1 },
@@ -577,8 +585,11 @@ function outside(s, a, story, narratedBook, campaignNote) {
       requireThat(invitations[a.person].place === s.place || (a.action === 'answer' && record?.first), '请回到初次赴约的地点。')
       return advanceInvitation(s, a.person, a.action, a.words)
     }
+    case 'accept-map-commission':
     case 'accept-commission': {
-      const id = commissionOffer(s)
+      const id = a.type==='accept-map-commission'
+        ? mapCommissions(s).find(offer=>!offer.active && offer.id===a.id)?.id
+        : commissionOffer(s)
       requireThat(!s.commission && id && a.id === id, '这份委托已经变更，请刷新。')
       s.commission = id
       return note(s, '接下了前往' + places[id].label + '的旅行委托。')

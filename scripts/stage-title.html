@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>提瓦特漫游</title>
+<style>
+  :root{color-scheme:dark;--paper:#fff4db;--gold:#e4c68a;--ink:#132533}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;color:var(--paper);font:1rem/1.55 system-ui,"Microsoft YaHei",sans-serif;background:#203c50}
+  #land,.wash{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  #land{object-fit:cover;object-position:68% center}
+  .wash{background:linear-gradient(90deg,#132431fa 0%,#152b3de8 23%,#1b354a6b 49%,transparent 72%),linear-gradient(0deg,#102238ad,transparent 34%)}
+  main{isolation:isolate;display:grid;align-items:center;min-block-size:100dvh;padding:clamp(2.25rem,7vh,5rem) clamp(1.5rem,8vw,10rem)}
+  .intro{width:min(100%,26rem)}
+  .location{margin:0;color:var(--gold);font-size:.86rem;letter-spacing:.2em}
+  h1{margin:.25rem 0 .5rem;color:#fff8e7;font:600 clamp(2.5rem,5vw,5.2rem)/1.15 "Songti SC","Noto Serif CJK SC","SimSun",serif;letter-spacing:.05em;text-wrap:balance}
+  [data-setup] h1{font-size:clamp(2.35rem,4.3vw,4.25rem)}
+  .divider{display:flex;align-items:center;gap:.5rem;margin:1.05rem 0 1.3rem;color:var(--gold)}
+  .divider::before{content:"";background:currentColor;width:.42rem;height:.42rem;rotate:45deg}
+  .divider::after{content:"";width:8rem;height:1px;background:linear-gradient(90deg,currentColor,transparent)}
+  .description{max-inline-size:23rem;margin:0 0 1.4rem;color:#f2ecd9;text-wrap:pretty}
+  form{display:grid;gap:.85rem}
+  .fields{display:grid;gap:.7rem;margin:0;padding:.85rem 1rem 1rem;min-width:0;border:1px solid #efce8e68;border-radius:.5rem;background:#10243688}
+  .opening-scenes{display:flex;flex-wrap:wrap;gap:.35rem .6rem;padding:0;border:0;margin:0 0 .2rem}
+  .opening-scenes legend{padding:0 0 .3rem}
+  .opening-scenes label{display:inline-flex;align-items:center;gap:.4rem;padding:0 .65rem;min-height:48px;
+    background:#112635;border:1px solid #d3e0e288;border-radius:.3rem;cursor:pointer}
+  .opening-scenes label:has(:checked){border-color:var(--gold);color:#fff3d4}
+  .opening-scenes input{margin:0;padding:0;min-height:0;width:auto;accent-color:var(--gold)}
+  legend{padding:0 .45rem;color:var(--gold);font-size:.9rem}
+  .field{display:grid;gap:.22rem}
+  label{color:#fff2d8;font-size:.9rem}
+  input,button{min-block-size:48px;font:inherit}
+  input{width:100%;padding:.55rem .7rem;border:1px solid #d3e0e288;border-radius:.3rem;color:#fff9e8;background:#112635}
+  input::placeholder{color:#c4d1d3}
+  button{cursor:pointer;border-radius:.35rem}
+  :is(input,button):focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
+  .actions{display:flex;gap:.65rem 1rem;flex-wrap:wrap;align-items:center}
+  .primary{min-inline-size:9.5rem;padding:.5rem 1.25rem;border:1px solid #f4daa0;background:linear-gradient(110deg,#fff2ce,#e9c482);color:var(--ink);font-weight:700}
+  .primary::after{content:"";display:inline-block;width:.42rem;height:.42rem;margin-inline-start:.65rem;border:solid currentColor;border-width:1px 1px 0 0;rotate:45deg;vertical-align:.12em}
+  .primary:not(:disabled):hover{background:#fff5d7}
+  .primary:disabled{cursor:wait;opacity:.7}
+  .back{border:0;padding:.4rem .3rem;color:#fff1d3;background:none}
+  .back:hover{text-decoration:underline;text-underline-offset:.25em}
+  #status{color:#ffdfad;margin:0}
+  @media(max-width:40rem){
+    #land{object-position:71% center}
+    .wash{background:linear-gradient(0deg,#112331 4%,#132536ea 47%,#13253650 76%,transparent)}
+    main{align-items:end;padding-block-start:clamp(3.5rem,22vh,11rem);padding-block-end:max(1.5rem,env(safe-area-inset-bottom))}
+    .location{color:#ffdda2}
+  }
+</style>
+</head>
+<body data-opening="TEYVAT_TITLE_OPENING">
+  <img id="land" src="TEYVAT_TITLE_LAND" alt="" fetchpriority="high">
+  <div class="wash" aria-hidden="true"></div>
+  <main>
+    <div class="intro">
+      <p id="location" class="location">蒙德 · 星落湖</p>
+      <h1 id="heading" tabindex="-1">提瓦特漫游</h1>
+      <div class="divider" aria-hidden="true"></div>
+      <p id="description" class="description">湖对岸传来两声短哨。可莉在星落湖边等着第三声。</p>
+      <div id="title-actions" class="actions">
+        <button id="story" class="primary" type="button">启程</button>
+        <button id="back" class="back" type="button">返回酒馆</button>
+      </div>
+      <form hidden>
+        <fieldset id="opening-scenes" class="opening-scenes" hidden><legend>开场地点</legend></fieldset>
+        <fieldset class="fields">
+          <legend>旅人资料（选填）</legend>
+          <div class="field">
+            <label for="player-name">你的名字</label>
+            <input id="player-name" name="player_name" maxlength="40" autocomplete="nickname" enterkeyhint="next" placeholder="沿用酒馆称呼">
+          </div>
+          <div class="field">
+            <label for="identity">你的身份或来历</label>
+            <input id="identity" name="identity" maxlength="160" enterkeyhint="go" placeholder="例如：替商队绘制地图的旅人">
+          </div>
+        </fieldset>
+        <div class="actions">
+          <button id="begin" class="primary" type="submit">开始旅程</button>
+          <button id="title-back" class="back" type="button">返回标题</button>
+        </div>
+      </form>
+      <p id="status" aria-live="polite"></p>
+    </div>
+  </main>
+  <script>
+    const page = window.DshCardPage
+    const openingPage = document.body.dataset.opening === 'true'
+    const canSetProfile = openingPage && typeof page.startGame === 'function'
+    const resume = !openingPage && page.data().saved
+    const form = document.querySelector('form')
+    const heading = document.getElementById('heading')
+    const description = document.getElementById('description')
+    const story = document.getElementById('story')
+    const begin = document.getElementById('begin')
+    const status = document.getElementById('status')
+    const land = document.getElementById('land')
+    const locationLabel = document.getElementById('location')
+    const scenes = TEYVAT_TITLE_SCENES
+    const choices = document.getElementById('opening-scenes')
+    const titleCopy = scenes.length>1 ? '从海岸启程，跟随风的线索走进蒙德。' : description.textContent
+    const titlePlace = land.getAttribute('src')
+    const sceneImages = new Map([['expansion-starfell-lake',Promise.resolve(titlePlace)]])
+    let selected = scenes[0]
+    description.textContent = titleCopy
+    if (scenes.length>1) {
+      choices.hidden = false
+      for (const scene of scenes) {
+        const label = document.createElement('label')
+        const input = document.createElement('input')
+        input.type = 'radio'
+        input.name = 'opening_id'
+        input.value = scene.id
+        input.checked = scene===selected
+        input.addEventListener('change',()=>{
+          selected = scene
+          previewScene()
+        })
+        label.append(input,scene.label)
+        choices.append(label)
+      }
+    }
+    if (!land.getAttribute('src')) {
+      void page.asset({kind:'backgrounds',id:'expansion-starfell-lake',size:1024}).then(url=>{land.src=url}).catch(()=>{})
+    }
+    if (resume) {
+      story.textContent = '继续剧情'
+      locationLabel.hidden = true
+      description.textContent = '回到上次的对话，接着说，或者出门走走。'
+    }
+    if (!openingPage && !resume) {
+      // The stage finds the saved-game title first when both entry pages exist.
+      void page.open('title').catch(() => {})
+    }
+    function previewScene() {
+      const scene = selected
+      heading.textContent = scene.title
+      description.textContent = scene.summary
+      locationLabel.textContent = '蒙德 · '+scene.label
+      if (!sceneImages.has(scene.place)) {
+        sceneImages.set(scene.place,page.asset({kind:'backgrounds',id:scene.place,size:1024})
+          .catch(()=>{sceneImages.delete(scene.place);return ''}))
+      }
+      void sceneImages.get(scene.place).then(url=>{
+        if (url && selected===scene && !form.hidden) land.src = url
+      })
+    }
+    function showSetup(open) {
+      document.body.toggleAttribute('data-setup',open)
+      document.getElementById('title-actions').hidden = open
+      form.hidden = !open
+      status.textContent = ''
+      if (open) {
+        previewScene()
+        heading.focus()
+      } else {
+        heading.textContent = '提瓦特漫游'
+        locationLabel.textContent = '蒙德 · 星落湖'
+        description.textContent = titleCopy
+        if (titlePlace) land.src = titlePlace
+        story.focus()
+      }
+    }
+    async function enter(button,action) {
+      if (button.disabled) return
+      button.disabled = true
+      status.textContent = '正在进入舞台…'
+      try {
+        await action()
+      } catch (error) {
+        status.textContent = error.message || '暂时无法进入舞台，请重试。'
+        button.disabled = false
+      }
+    }
+    story.addEventListener('click',()=>{
+      if (canSetProfile) showSetup(true)
+      else void enter(story,()=>page.fillInput(''))
+    })
+    form.addEventListener('submit',event => {
+      event.preventDefault()
+      const values = {}
+      for (const [key,value] of new FormData(form)) {
+        if (key!=='opening_id' && value.trim()) values[key] = value.trim()
+      }
+      void enter(begin,()=>page.startGame({openingId:selected.id,values}))
+    })
+    document.getElementById('title-back').addEventListener('click',()=>{
+      if (!begin.disabled) showSetup(false)
+    })
+    document.getElementById('back').addEventListener('click',()=>{
+      void page.exit().catch(()=>{status.textContent = '暂时无法返回酒馆，请重试。'})
+    })
+  </script>
+  TEYVAT_TITLE_INTRO
+</body>
+</html>

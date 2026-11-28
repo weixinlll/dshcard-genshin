@@ -10,7 +10,7 @@ import {campaignStarts,advanceCampaign,campaignView,startCampaign} from '../plug
 import {roamOpening,roamingArrivalLine,roamingDuelLine} from '../plugin/roaming.mjs'
 import {plotMarker} from '../plugin/roaming-plot.mjs'
 import {addRoamingStagePages,roamingStageDirections} from './roaming-stage-pages.mjs'
-import {addCgRecallAliases} from '../plugin/stage-cg.mjs'
+import {addCgRecallAliases,plotCgMedia} from '../plugin/stage-cg.mjs'
 
 const [input,output,host,clientSource,intro,ffmpeg] = process.argv.slice(2)
 assert.ok(intro && input && output && host && clientSource,
@@ -84,9 +84,9 @@ try {
   ext.pages = ext.pages.filter(page=>!['opening','play','roam','story-stage','mood','album','seelie','companions','title-resume'].includes(page.id))
   const panelPage = await readFile(new URL('./stage-panel-page.html',import.meta.url),'utf8')
   ext.pages.push({id:'companions',label:'同行伙伴',menu:true,size:'window',
-    html:panelPage.replaceAll('PAGE_LABEL','同行伙伴').replace('PAGE_PANEL','journey')})
+    html:panelPage.replaceAll('PAGE_LABEL','同行伙伴').replaceAll('PAGE_PANEL','journey')})
   const journey = ext.pages.find(page=>page.id==='journey')
-  journey.html = panelPage.replaceAll('PAGE_LABEL','旅程与邀约').replace('PAGE_PANEL','journey-scene')
+  journey.html = panelPage.replaceAll('PAGE_LABEL','旅程与邀约').replaceAll('PAGE_PANEL','journey-scene')
   const handbook = ext.pages.find(page=>page.id==='title')
   handbook.html = handbook.html
     .replace(/<button (?:id="(?:panel|journal)"|data-action="newGame"|data-page="(?:mood|album|seelie)")>[^<]*(?:<img[^>]*>)?[^<]*<\/button>/g,'')
@@ -120,7 +120,6 @@ try {
   for (const page of ext.pages.filter(page=>['companions','journey'].includes(page.id))) page.menu=false
   await addRoamingStagePages(ext, await readFile(join(intro,'poster.png')))
   validateCardPages(ext.pages)
-  delete ext.openingSetup
   const openingScene = ext.openings.scenes.primary
   ext.openings.scenes = {primary:{...openingScene,greeting:sha256(roamOpening.text).slice(0,16),cast:openingScene.cast.slice(0,1)}}
   card.data.first_mes = roamOpening.text
@@ -323,6 +322,7 @@ try {
     return ['__TEYVAT_'+key+'__',JSON.stringify(JSON.parse(object.replace(/([{,])((?:\\u[0-9a-fA-F]{4}|[a-zA-Z0-9_$])+):/g,'$1"$2":')))]
   }))
   define.__TEYVAT_CAMPAIGN_PACK_ID__ = JSON.stringify(primary.id)
+  define.__TEYVAT_PLOT_CGS__ = JSON.stringify(plotCgMedia(manifest.assets))
   define.__TEYVAT_BACKDROP_HASHES__ = JSON.stringify(Object.fromEntries(manifest.assets.flatMap(asset=>{
     if (asset.kind!=='backgrounds') return []
     const variant = asset.variants.entries.find(entry=>entry.id===asset.variants.default)
@@ -374,7 +374,7 @@ try {
     }
   }
   if (sharedVoices.size) replacements.set(voiceCatalogue,encode(voices))
-  for (const name of ['campaign.mjs','campaign-acts.mjs','mondstadt.mjs','liyue.mjs','inazuma.mjs','sumeru.mjs','index.mjs','journey.mjs','roaming.mjs','roaming-plot.mjs','stage-cg.mjs'])
+  for (const name of ['campaign.mjs','campaign-acts.mjs','mondstadt.mjs','liyue.mjs','inazuma.mjs','sumeru.mjs','index.mjs','journey.mjs','roaming.mjs','roaming-plot.mjs','northern-plot.mjs','stage-cg.mjs','map-commission-sites.mjs'])
     replacements.set(pluginBase+name,await readFile(new URL('../plugin/'+name,import.meta.url)))
   const locations = new Set(manifest.assets.filter(asset=>asset.kind==='backgrounds').map(asset=>asset.id))
   const campaign = startCampaign('Lumine',campaignStarts[0].id)

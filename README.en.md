@@ -1,114 +1,120 @@
 # Teyvat Roaming · 提瓦特漫游
 
-[English](README.en.md) · [简体中文](README.md)
+[简体中文](README.md) · [Current release v1.21.26](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.26)
 
-### Download and play v1.21.21
+Teyvat Roaming is an unofficial Genshin Impact adventure for the DSH Tavern stage. You arrive in Teyvat as yourself. Follow clues toward major events from the original, explore somewhere else, spend time with local characters, or talk someone into a game of Genius Invokation. Tavern's configured model continues the story, the stage presents it, and confirmed developments can carry into later turns. The play interface and story are in Simplified Chinese.
 
-Import the download in the character library. To retain existing saves, select your original Teyvat Roaming card and use **Update** with the same file. The file contains the card, its plugin, and one combined asset pack. [Download v1.21.21](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.21)
+![v1.21.21 gameplay back at the Cat's Tail after a match with Diona](docs/images/v12121-stage.webp)
 
-The map paints its overview before loading detailed tiles. The character gallery prioritizes the selected portrait and loads visible thumbnails in batches. The stage reads invitations and scene cues together at the end of a turn. Hosts with direct panel support can open the journal and card table without an intermediate page.
+## v1.21.26
 
-Import one `.dshcard` into the DSH Tavern character library to install the card, assets, and bundled plugin together. Start a new game and choose **Enter the story** on the stage title screen. Free roleplay uses the model configured in your Tavern.
+The story journal, card table, and journey panels now load their content automatically. They show progress while loading and offer a retry or a return to the stage on failure. The atlas paints its overview first and loads visible map tiles in batches. Resuming a save goes straight to the resume screen.
 
-The stage shows the opening image while it loads. The new-game title screen fades in behind the same image, and the splash can be skipped. On the local DSHT stage build, newly confirmed act openings and key events get a brief effect over the scene after the dialogue. The input remains available. The system's reduced-motion preference skips the animations, and the stage's own reduced-motion setting skips the scene effects.
+The Genshin wordmark stays on screen for the full one-second intro. Choose Start to preview the Stormbearer Coast opening or switch to Klee’s scene at Starfell Lake. The coast scene shows Lumine fishing Paimon out of the sea and later setting out for Mondstadt with her. The Statue of the Seven and Whispering Woods are leads you can follow through dialogue. Your name and background are optional. You can also ask to begin a named act or chapter.
 
-Follow the main story in the stage’s free input by asking for directions, following a clue, or talking to someone who witnessed an event. Open the story journal from the stage toolbar or press `J` while on stage to see your current lead, its location, and confirmed events. Its shortcut can bring a sample line back to the input and preserves any text you have already entered. You play as yourself and can witness events, help, refuse, or leave. The story follows major events from Mondstadt through Natlan in original prose.
+The local build adds Natlan Act VI, the Paralogism interlude, the prelude and ten acts of Song of the Welkin Moon, and the Snezhnaya story through Chapter VII Act VI. The stage can use matching CGs when their characters, location, and depicted actions appear in the scene.
 
-Use the stage’s own input to say what you do as yourself. You can leave the opening lead behind, travel elsewhere, or negotiate work with a local. When a character invites you to play Genius Invokation, read to the end of the dialogue and accept the invitation there. You can also ask someone to play or open the card table from the stage toolbar. After the match, return to the dialogue with the report. The next reply receives the actual result.
+Open the travel map and select a commission marker to accept a job on the stage. You can investigate through dialogue, hand in a finding, or patrol using the card battle rules. Match setup and the board fill the stage.
 
-## GitHub v1.20.14 play and installation archive
+## Project design
 
-[Download GitHub v1.20.14](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.20.14)
-
-**A duel by Starfell Lake. A letter years overdue. A journey shaped by the promises you keep.**
-
-Teyvat Roaming is a fan-made Genshin Impact adventure for the DSH Tavern stage. Start at the Mondstadt prologue or choose a later chapter. Type what you say or do directly on stage, accept a companion’s invitation, or join a Guild commission or a Genius Invokation match.
-
-The game is written in Simplified Chinese. This guide covers installation, compatibility, and what to play first.
-
-![Klee and Paimon at Starfell Lake with actions below the stage dialogue](docs/images/stage.webp)
-
-## What to play
-
-| Feature | Where to find it | What you can do |
-| --- | --- | --- |
-| **The Seventh Receipt** | End-of-round choices or **Journey & Invitations** | Follow the blue letter from Starfell Lake to The Cat’s Tail, Stone Gate, and the House of Daena. Two pivotal choices lead to four endings. Evidence can come from events you’ve already completed. |
-| **Genius Invokation table** | Klee’s invitation, the top-bar card icon, or `B` | Pick standard or tutorial rules, set your difficulty, roll dice, and swap your opening hand. Read opponent intent and check costs before committing to a move. Browse the card archive mid-match. |
-| **Duelist Stories** | **Travel Journal** | Browse portrait cards by region or search by name. The 169 duelists each have two playable routes, with different match conditions and victory scenes. |
-| **Local commissions** | End-of-round invitations or **Journey & Invitations** | Investigate with a companion or play out a field encounter at the card table on stage. Complete the commission to earn a local reward. |
-| **Map and Character Archive** | Top-bar icons or `M` / `E` | Find waypoints, residents, bosses, and local events. Mark places to revisit and browse portraits, expressions, illustrations, and bundled voice clips. |
-
-## What ships with v1.20.14
-
-These counts are from the full card archive. Portrait assets, outfit entries, and expression illustrations are counted separately. Audio is grouped by where it is used.
-
-| Category | Included in the full card | Where you’ll see or hear it |
-| --- | --- | --- |
-| **Character profiles and portraits** | **279** character and creature profiles, **171** with stage portraits. **434** outfit entries, **325** with stage art | The stage updates its cast to match the location, companions, and story. Browse outfits in the Character Archive. |
-| **Avatars, expressions, and CG** | **1,061** distinct avatar and expression images, **1,249** expression-book images, and **494** CGs with story categories | Characters change expressions during dialogue. Editable scene conditions determine which CGs can appear automatically. |
-| **Backgrounds and maps** | **601** scene backgrounds, **8** travel regions, **270** locations, and **330** offline detail tiles | Zoom in for terrain, find waypoints, residents, bosses, and local events, or place your own markers. |
-| **Music** | **311** tracks | Hear music change with locations and scenes. |
-| **Voice and sound** | **555** voice archive clips, **165** travel scene audio clips, and **16** stage and battle sound effects | Preview bundled character recordings and hear story cues, moves, and match results. Live generated narration requires Fish Audio configuration. |
-| **World book** | **578** entries covering **279** profiles, **270** locations, **8** regions, **15** mechanics, **4** story entries, **1** encyclopedia entry, and **1** gameplay entry | Gives dialogue context about characters, locations, elemental mechanics, and the journey. |
-| **Stories and challenges** | The Teyvat campaign, the Seventh Receipt side story, and local duelist stories | Talk to your companions, investigate freely, or accept a challenge in the scene. Cards earned along the way can go into your deck. |
-
-### How a journey plays out
-
-- **Act on the conversation.** When Klee invites you to play, take the invitation straight from the dialogue to the card table. Main story scenes and commissions can also open from the round you are reading and return you to that conversation when you leave.
-- **Follow choices through.** Clues you witness and decisions you make can carry into later scenes. Review completed commissions in your travel journal.
-- **Read the table before acting.** Choose rules and difficulty, confirm your elemental dice, and check skill costs, move previews, and opponent intent. Open the card archive for a closer look and return to the same match.
-- **Explore at your own pace.** Find waypoints and encounters on the map, then see the stage update when you arrive. Browse character profiles, expressions, and voice clips between scenes.
-
-
-## Screenshots
-
-### The card table
-
-Opponent intent, elemental dice, skills, and your hand share one board. The screenshot shows the tutorial match entered through Klee’s invitation.
-
-![A live Genius Invokation match showing the two active characters, cards, and dice](docs/images/battle.webp)
-
-### Main story and commissions on stage
-
-| The Seventh Receipt | Local commission |
-| :---: | :---: |
-| ![Main story dialogue and investigation choices at Starfell Lake](docs/images/main-story.webp) | ![Klee presents a local commission with options to accept it or return to dialogue](docs/images/commission.webp) |
-
-### Travel map and duelist journal
-
-| Waypoints and local events | Duelist story cards |
-| :---: | :---: |
-| ![Teyvat map with place markers and destination details](docs/images/map.webp) | ![Duelist Stories gallery with regional filters and character cards](docs/images/rivals.webp) |
-
-[Character Archive](docs/images/characters.webp) · [Voice archive](docs/images/voices.webp) · [Portrait stage on mobile](docs/images/stage-mobile.webp)
-
-## Install or update
-
-1. **New players** download `teyvat-roaming-v1.20.14-full.dshcard` (about 824 MiB) from the Release page and import it into the DSH Tavern character library. It bundles the card, its plugin, and all four asset packs.
-2. **Updating from v1.20.13**. Select your existing card and use **Update** with `teyvat-roaming-v1.20.14-update.dshcard` (about 36 MiB). It reuses the installed asset packs. If Tavern reports missing packs, use the full download through **Update** on the same card.
-3. **Start playing**. Open the card and enter the stage. Choose an opening scene or use the top-bar card-table shortcut. The authored scenes and local gameplay are ready to play. Free-form chat uses the model configured in your Tavern.
-4. **Find stage actions**. Read to the end of the current exchange, then look by **Generate Choices** and **Free Input**. Available actions depend on location, companions, and progress. The commission scene has a toggle for its end-of-round shortcut.
-
-The card supports stage pages and full-screen plugin panels on DSH Tavern 3.4.0. **Inline round actions and native stage scenes** require a host that consumes `roundAction` and accepts temporary plugin scenes. This release supplies a Windows compatibility patch for host revision `d0ba384`. On a standard host, use **Journey & Invitations** and the card table from the top bar. [Release downloads](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.20.14) · [DSH Tavern](https://github.com/flizzywine/dsh-tavern)
-
-### Troubleshooting
-
-- **Plugin panel unavailable**. Open the card details and check that its bundled plugin is enabled. After updating, quit DSH NEXT fully, reopen it, and resume from history.
-- **Only Free Input appears**. Check stage compatibility first. With a compatible host, available actions also depend on your location, progress, and commission shortcut preference. You can browse the current activities under **Journey & Invitations**.
-- **Voice playback**. Bundled clips are available in the voice archive. Live narrative speech uses a configured Fish Audio service.
-
-## Source and development
-
-| Path | Purpose |
+| Feature | How it plays |
 | --- | --- |
-| `plugin/index.mjs` | Tavern handlers, stage actions, and narrative settlement |
-| `plugin/roaming.mjs` | Free-roaming opening and regional story context |
-| `plugin/journey.mjs` | Travel, commissions, parties, battles, and save state |
-| `plugin/letters.mjs`, `plugin/rival-episodes.mjs` | Main quest and duelist stories |
-| `plugin/client.js`, `table-fx.mjs`, `table-audio.mjs` | Stage panels and audiovisual feedback |
-| `scripts/bundle-client.mjs` | Development client build |
+| Your own identity | Introduce yourself, observe, offer help, decline, or leave. The Traveler and local characters have their own roles and experiences. |
+| Free-form play and an optional main story | Ask for directions, investigate a disturbance, or interview someone who was there. You can also stay in town and spend the evening talking. |
+| Dialogue that leads to playable encounters | Agree to a match in conversation, play it at the card table, and take the actual result back into the same game. |
+| A stage that follows the scene | Portraits, expressions, backgrounds, music, and illustrations follow characters, locations, and events. |
+| Reference pages within the stage | The story journal shows confirmed events. The map helps you find and mark places. The Character Archive holds profiles, outfits, illustrations, and recordings. |
 
-Use Node.js 22 or later.
+## How the main story fits into free-form play
+
+Both openings give you a scene you can investigate or leave. Write what you say or do directly on the stage. The model uses your location, relevant characters, bundled references, and confirmed events to continue the scene. You decide when to pay, make a promise, leave, or accept an invitation.
+
+The story uses original dialogue and scene writing to connect major events from the original across six regions. Each node has a setting, relevant characters, and a fact that can be established through firsthand experience or a source.
+
+| Chapter | Example story material |
+| --- | --- |
+| Mondstadt prologue | Directions from Starfell Lake, a disturbance in the woods, and the Stormterror crisis |
+| Liyue | The Rite of Descension and its aftermath |
+| Inazuma | The Vision Hunt Decree and events around the duel before the throne |
+| Sumeru | Dream anomalies, recurring events, and the people investigating them |
+| Fontaine | An opera-house case, testimony, rescues, and the prophecy |
+| Natlan | The pilgrimage, preparations, and accounts from those who return |
+
+1. **Choose whether to follow a lead.** Ask Klee which road leads to Mondstadt and what landmarks to look for, or start a different conversation.
+2. **The turn receives relevant context.** The plugin uses your input, location, and progress to select references and the fact this scene can establish.
+3. **Confirmed events enter the journal.** After the turn settles, the plugin checks the reply for what happened. A named eyewitness or their record can also establish an event. Plans and rumors can remain part of the conversation.
+4. **Check progress whenever you want.** Open **主线记录** from the toolbar or press `J` on the stage. Where the host can return to the input, **带线索回舞台** brings a sample action back to the composer and preserves an existing draft.
+
+![The story journal after asking for directions, with the next lead and one confirmed event](docs/images/v12121-journal.webp)
+
+## Stage, travel, and card matches
+
+**Stage presentation.** The opening poster fades into the title screen and can be skipped. Portraits, expressions, dialogue bubbles, music, sounds, and CGs depict the current scene. A host with the relevant presentation support can show brief wind, lightning, dream, or water effects at a confirmed story event. Motion effects respect reduced-motion settings.
+
+**Travel and the Character Archive.** The map shows places, waypoints, events, and custom markers. In dialogue, you can describe where you want to go and what you intend to do there. The Character Archive has profiles, outfits, expressions, bundled recordings, and illustrations. Illustrations can have location, cast, and trust conditions. Some also require a matching action in the scene.
+
+**Genius Invokation.** Open the table from the title screen or the stage toolbar, or invite a character in conversation. Once they agree, the end of the turn can offer a match. Choose standard or tutorial rules, confirm your elemental dice, review costs and opponent intent, and play your hand and skills. Hosts that can return to the input show **带着战报回到对白** after settlement. A live-model test arranged and played a match with Diona, then confirmed that the next reply received its actual result.
+
+![Elemental dice confirmation in a v1.21.21 match arranged with Diona through dialogue](docs/images/v12121-table.webp)
+
+**Side stories, invitations, and commissions.** The authored game layer includes The Seventh Receipt, duelist stories, companion invitations, and Guild commissions. Eligible challenges can award cards. In free roaming, players can ask for work, make plans, and help out through dialogue. Dedicated settlement actions depend on the current save, conditions, and host APIs. [v1.20.14 release notes](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.20.14)
+
+## Runtime, data, and source
+
+| Layer | Responsibility | Files |
+| --- | --- | --- |
+| Card and world book | Opening, stage pages, and references for people, places, and world mechanics | `card.json` and `dsh.json` in the release |
+| Roaming and story | Select turn context, recognize natural leads, check evidence, and update the journal | [roaming.mjs](plugin/roaming.mjs), [roaming-plot.mjs](plugin/roaming-plot.mjs), [campaign-acts.mjs](plugin/campaign-acts.mjs) |
+| Bundled plugin | Tavern integration, turn data, stage cues, and match results | [index.mjs](plugin/index.mjs), [client.js](plugin/client.js) |
+| Rules and illustration conditions | Travel, deck and match state, commissions, rewards, and CG conditions | [journey.mjs](plugin/journey.mjs), [stage-cg.mjs](plugin/stage-cg.mjs), bundled `plugins/teyvat/rules.mjs` |
+| Presentation and packaging | Stage pages, audiovisual feedback, and the distributable card | [roaming-stage-pages.mjs](scripts/roaming-stage-pages.mjs), [table-fx.mjs](table-fx.mjs), [repack-roaming.mjs](scripts/repack-roaming.mjs) |
+
+DSH Tavern provides the model, stage renderer, saves, and asset library. The bundled plugin passes the state for the current turn to the appropriate panel or the next model request. The rules engine settles matches and rewards.
+
+The approximately **723 MiB** release archive contains the card, plugin, and one combined asset pack.
+
+| Packaged content | Count |
+| --- | ---: |
+| Asset manifest entries | 5,089 |
+| Character and creature definitions | 279 |
+| Background entries | 601, including 330 offline detail tiles |
+| Scene illustration rules | 494 |
+| Music entries | 311 |
+| Sound and recording entries | 736 |
+| World-book entries | 573 |
+
+## Performance and compatibility
+
+The map paints the overview before loading detail tiles. The Character Archive loads the featured portrait first and batches visible thumbnails. End-of-turn stage cues share a single state read. Hosts with direct panel support can open the story journal and card table without an intermediate page.
+
+Local DSHT browser measurements included a first open and a repeat open. Measurements end when the content, map canvas, or featured portrait becomes visible. Results depend on the host, save, and device.
+
+| Interface | Before | After |
+| --- | ---: | ---: |
+| Story journal | 2.07–3.05 s | About 0.54 s |
+| Travel map | 1.72–1.84 s | 0.57–0.74 s |
+| Card table | 1.60–2.18 s | 0.67–0.86 s |
+| Featured archive portrait | — | 1.17–1.71 s |
+
+An unmodified DSH Tavern 3.4.0 test environment used compatibility pages and passed full import, in-place update, new-game entry, and navigation between the main panels. Full import took about 3 min 22 s and card selection to the title took about 33–44 s. From **进入剧情** to free input took about one second. The two live-model dialogue responses took about 5.9 and 7.7 seconds.
+
+## Install and try it
+
+1. Download `teyvat-roaming-v1.21.26.dshcard` and import it in the DSH Tavern character library. To keep existing saves, select the original card and use **Update** with that same file. [Full download](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.26/teyvat-roaming-v1.21.26.dshcard)
+2. Start a new game or resume from play history. Open the stage, choose **启程**, select an opening, then choose **开始旅程**. In ordinary chat, press `F12` or use the stage button to return.
+3. At the end of an exchange, use **自由输入** and press Enter to send your action. Free-form dialogue uses your configured Tavern model. Live speech uses the host's speech service.
+
+| Situation | What to do |
+| --- | --- |
+| `J` types into the composer | Use the **主线记录** toolbar button or press `J` after editing. |
+| A match invitation does not appear | Ask a character to play in dialogue, or open **七圣牌桌** from the toolbar. |
+| An older host omits the table's return button | Press the **七圣牌桌** toolbar button again to return to dialogue. |
+| The plugin panel is unavailable | Check that the bundled plugin is enabled in the card details, then reopen the save from history. |
+
+## Development
+
+Use Node.js 22 or later and the matching Silly Teyvat data.
 
 ```sh
 git clone https://github.com/noetypes/silly-teyvat-dist.git ../silly-teyvat-dist
@@ -117,8 +123,14 @@ npm ci
 npm run build:client -- ../silly-teyvat-dist
 ```
 
-The development build writes `dist/client.js`. The full card archive contains generated rules, catalogs, packaged audio indexes, and other runtime assets under `plugins/teyvat/`. Include your card and Tavern versions, steps, and screenshots in bug reports. [Issue tracker](https://github.com/weixinlll/dshcard-genshin/issues)
+The client build writes `dist/client.js`. The release also includes generated rules, catalogs, music indexes, and runtime data under `plugins/teyvat/`. Repacking requires a supported older full archive and a DSHT work directory containing the ZIP, asset library, and page-validation modules. Use a new output file.
+
+```sh
+node scripts/repack-roaming.mjs <base.dshcard> <output.dshcard> <DSHT-root> <silly-teyvat-dist> <wordmark.mp4>
+```
+
+When reporting a bug, include the card and host versions, how you opened the save, the relevant input, and screenshots. For a slowdown, mention whether it occurs during game entry, panel navigation, or model generation. [Issue tracker](https://github.com/weixinlll/dshcard-genshin/issues)
 
 ## Credits and licenses
 
-Adapted from Silly Teyvat for DSH Tavern. Teyvat Roaming is an unofficial fan project. Genshin Impact characters, imagery, music, and voices belong to their respective rights holders. Asset credits are included with the card. [Silly Teyvat](https://github.com/noetypes/silly-teyvat-dist) · [AGPL-3.0](LICENSE) · [Silly Teyvat MIT notice](LICENSE.silly-teyvat.txt)
+Adapted from Silly Teyvat for the DSH Tavern stage. The source is licensed under AGPL-3.0. Genshin Impact characters, imagery, music, and voices belong to their respective rights holders. The card includes asset credits. [Silly Teyvat](https://github.com/noetypes/silly-teyvat-dist) · [DSH Tavern](https://github.com/flizzywine/dsh-tavern) · [AGPL-3.0](LICENSE) · [Silly Teyvat MIT notice](LICENSE.silly-teyvat.txt)

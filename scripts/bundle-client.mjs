@@ -17,6 +17,7 @@ const output = await build({
     __TEYVAT_LOCATION_MUSIC__: '{}',
     __TEYVAT_CAMPAIGN_PACK_ID__: 'null',
     __TEYVAT_BACKDROP_HASHES__: '{}',
+    __TEYVAT_PLOT_CGS__: '{}',
     __TEYVAT_FIGURE_STILLS__: '{}'
   },
   entryPoints: [path.join(here, 'plugin/client.js')],

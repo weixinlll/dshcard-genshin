@@ -74,9 +74,13 @@ export default `
 .teyvat-reader-compose input::placeholder{color:var(--teyvat-muted)}
 .teyvat-reader-compose input:focus-visible{outline:2px solid var(--teyvat-accent);outline-offset:-2px}
 .teyvat-reader-compose .teyvat-stage-notice{grid-column:1/-1}
-.teyvat-workspace.teyvat-reader-table{position:absolute;inset:3.75rem .8rem 8rem;width:auto;min-height:0;padding:.9rem;
+.fork-gal-stage[data-stage-reader]:has(.teyvat-reader-table:not([hidden])) > .fork-gal-reader-scene{z-index:4!important}
+.fork-gal-stage[data-stage-reader]:has(.teyvat-reader-table:not([hidden])) > .fork-gal-box{visibility:hidden;pointer-events:none}
+.teyvat-workspace.teyvat-reader-table{position:absolute;inset:0;width:auto;min-height:0;
+  padding:calc(var(--fk-area-t, 0px) + 3.75rem) max(.9rem,env(safe-area-inset-right))
+    max(.9rem,env(safe-area-inset-bottom)) max(.9rem,env(safe-area-inset-left));
   color:var(--teyvat-ink);background:var(--teyvat-surface)!important;
-  border:1px solid var(--teyvat-edge);border-radius:var(--teyvat-radius)!important;font-family:var(--teyvat-ui-font)}
+  border-radius:0!important;font-family:var(--teyvat-ui-font)}
 .teyvat-reader-table .teyvat-workspace-head h2{font:600 clamp(1.1rem,2.3vw,1.8rem)/1.25 var(--teyvat-title-font)}
 .teyvat-reader-table .teyvat-workspace-head button{
   margin-inline-start:auto;min-height:2.25rem;padding:.3rem .75rem;font:inherit;color:var(--teyvat-ink);
@@ -84,8 +88,11 @@ export default `
 .teyvat-reader-table .teyvat-workspace-head button:not(:disabled):is(:hover,:focus-visible){
   color:var(--teyvat-on-accent);background:var(--teyvat-accent)}
 .teyvat-reader-table[hidden]{display:none}
-.teyvat-reader-table>fieldset{border:0;padding:0;min-width:0}
-@media(max-width:640px){.teyvat-workspace.teyvat-reader-table{top:6rem}}
+.teyvat-reader-table>fieldset{border:0;margin-block:0;padding:0;min-width:0}
+.teyvat-reader-table .teyvat-table-feedback{margin-block:.4rem 0;text-align:center}
+@media(max-width:640px){
+  .teyvat-workspace.teyvat-reader-table{padding-block-start:calc(var(--fk-area-t, 0px) + 5.5rem)}
+}
 .fork-gal-status[data-plugin-panel][data-size=full]:has(.teyvat-workspace) {background:#151d28}
 .fork-gal-status[data-plugin-panel]:has(.teyvat-workspace) .fork-gal-status-head {padding-block:6px;color:#f8e9ca}
 .fork-gal-status[data-plugin-panel]:has(.teyvat-workspace) .fork-gal-status-title {font-size:15px}
@@ -423,7 +430,7 @@ export default `
 @container (min-width:681px) {
   .teyvat-reader-table .teyvat-match {
     --card-width:clamp(60px,10dvh,102px);
-    height:max(25rem,calc(100dvh - 16.5rem));
+    height:max(25rem,calc(100dvh - var(--fk-area-t, 0px) - 8rem));
     min-height:0;padding:clamp(12px,1.5dvw,24px);
   }
 }

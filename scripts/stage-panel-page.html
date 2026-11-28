@@ -2,31 +2,81 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="dsh-stage-plugin-panel" content="dsh-card-silly-teyvat/PAGE_PANEL">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PAGE_LABEL</title>
 <style>
-  main{padding:1rem;color:var(--ink,CanvasText);font:1rem/1.5 var(--font,system-ui),sans-serif}
-  button{font:inherit;padding:.45em .9em;color:var(--accent-ink,ButtonText);background:var(--accent,ButtonFace);border:1px solid var(--accent,ButtonFace);border-radius:.4rem;cursor:pointer}
-  p:empty{display:none}
+  body{display:grid;min-height:100dvh;margin:0;place-items:center;color:var(--ink,CanvasText);font:1rem/1.5 var(--font,system-ui),sans-serif}
+  main{max-width:26rem;padding:1rem;text-align:center}
+  progress{width:min(12rem,100%);accent-color:var(--accent,auto)}
+  button{min-height:44px;margin:.25rem;font:inherit;padding:.45em .9em;color:var(--accent-ink,ButtonText);background:var(--accent,ButtonFace);border:1px solid var(--accent,ButtonFace);border-radius:.4rem;cursor:pointer}
 </style>
-<main><button type="button" data-dsh-sound>PAGE_LABEL</button><p role="status"></p></main>
+<main>
+  <p id="status" role="status">正在读取PAGE_LABEL…</p>
+  <progress aria-label="正在读取PAGE_LABEL"></progress>
+  <div id="recovery" hidden>
+    <button id="retry" type="button" data-dsh-sound hidden>重试</button>
+    <button id="back" type="button" data-dsh-sound>返回舞台</button>
+  </div>
+</main>
 <script>
-const button = document.querySelector('button')
-const status = document.querySelector('p')
-const theme = DshCardPage.data().theme
-Object.entries({ink:theme?.surfaceText,font:theme?.fontFamily,accent:theme?.accent,'accent-ink':theme?.accentText})
-  .forEach(([name,value])=>{ if (value) document.documentElement.style.setProperty('--'+name,value) })
-async function openPanel() {
-  button.disabled = true
-  try {
-    status.textContent = ''
-    await DshCardPage.openPluginPanel({plugin:'dsh-card-silly-teyvat',panelId:'PAGE_PANEL'})
-  } catch (error) {
-    status.textContent = error.message
-  } finally {
-    button.disabled = false
+(() => {
+  const page = window.DshCardPage
+  const main = document.querySelector('main')
+  const status = document.getElementById('status')
+  const progress = document.querySelector('progress')
+  const recovery = document.getElementById('recovery')
+  const retry = document.getElementById('retry')
+  const theme = page?.data?.()?.theme
+  Object.entries({ink:theme?.surfaceText,font:theme?.fontFamily,accent:theme?.accent,'accent-ink':theme?.accentText})
+    .forEach(([name,value])=>{ if (value) document.documentElement.style.setProperty('--'+name,value) })
+  let started = false, pending = false, opened = false, covered = false
+  let returnTimer
+  async function openPanel() {
+    if (pending || opened) return
+    started = true
+    pending = true
+    covered = false
+    status.textContent = '正在读取PAGE_LABEL…'
+    progress.hidden = false
+    recovery.hidden = true
+    retry.hidden = true
+    returnTimer = setTimeout(()=>{ recovery.hidden = false },800)
+    try {
+      if (typeof page?.openPluginPanel !== 'function') throw new Error('此版本的 DSH Tavern 无法打开随卡面板。请更新酒馆后再试。')
+      await page.openPluginPanel({plugin:'dsh-card-silly-teyvat',panelId:'PAGE_PANEL'})
+      opened = true
+      status.textContent = '返回舞台'
+      progress.hidden = true
+      recovery.hidden = false
+    } catch (error) {
+      progress.hidden = true
+      recovery.hidden = false
+      retry.hidden = typeof page?.openPluginPanel !== 'function'
+      status.textContent = error.message || '暂时无法读取PAGE_LABEL，请重试。'
+    } finally {
+      clearTimeout(returnTimer)
+      pending = false
+    }
   }
-}
-button.addEventListener('click',openPanel)
-window.addEventListener('load',openPanel,{once:true})
+  async function closePage() {
+    try { await page?.close() }
+    catch (error) { status.textContent = error.message }
+  }
+  retry.addEventListener('click',openPanel)
+  document.getElementById('back').addEventListener('click',closePage)
+  page?.onCloseRequest?.(closePage)
+  // Some hosts hide this document while their plugin panel is open and reveal it on dismissal.
+  const observer = new IntersectionObserver(([entry])=>{
+    if (!entry.isIntersecting) {
+      if (started) covered = true
+    } else if (!started) {
+      void openPanel()
+    } else if (opened && covered) {
+      observer.disconnect()
+      void closePage()
+    }
+  })
+  observer.observe(main)
+})()
 </script>
 </html>

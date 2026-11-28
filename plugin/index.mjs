@@ -2,8 +2,8 @@ import {letterPrompt,letterScene,advanceLetter,currentLetter} from './letters.mj
 import {campaignActions,campaignInputActions,campaignNotes,campaignPrompt} from './campaign.mjs'
 import {availableThreads,updateThread,pairs} from './threads.mjs'
 import {roamingArrival,roamingArrivalFromOpening,roamingDirection,roamingDuelOffer,roamingDuelReceipt,roamingPressure} from './roaming.mjs'
-import {advanceRoamingPlot,plotJournal,plotPerformance,plotPrompt,plotScene} from './roaming-plot.mjs'
-import {cgCast,effectiveCgRule,locatedCg} from './stage-cg.mjs'
+import {advanceRoamingPlot,plotJournal,plotPerformance,plotPrompt,plotSceneForInput} from './roaming-plot.mjs'
+import {cgActionOccurs,cgCast,effectiveCgRule,plotCgIds} from './stage-cg.mjs'
 import {readFile} from 'node:fs/promises'
 
 export const name = 'dsh-card-silly-teyvat'
@@ -13,7 +13,8 @@ const invitationKinds = ['duel', 'outing', 'commission']
 export function apply(ctx) {
   const tavern = ctx.tavern
   const pending = new Map()
-  const load = () => import('./journey.mjs')
+  let gamePromise
+  const load = () => gamePromise ||= import('./journey.mjs')
   let scenesPromise
   let roamingIndexPromise
   const roamingIndex = () => roamingIndexPromise ||= readFile(new URL('./assets/roaming-index.json',import.meta.url),'utf8')
@@ -76,10 +77,26 @@ export function apply(ctx) {
     ])
     const id = await roamingPlace(gameId,game,state,turn,story)
     const fromPlace = await roamingPlace(gameId,game,state,turn-1,previous)
-    const roamingPlot = advanceRoamingPlot(previous.roamingPlot,{input:reply?.input,text:reply?.rawText || reply?.text,place:id,fromPlace,placeName:game.placeName})
+    const text = reply?.rawText || reply?.text
+    const priorPlot = previous.roamingPlot ?? state.roamingPlot
+    const roamingPlot = advanceRoamingPlot(priorPlot,{input:reply?.input,text,place:id,fromPlace,placeName:game.placeName})
+    const performance = plotPerformance(priorPlot,roamingPlot,id)
+    const matches = plotCgIds.filter(cgId=>cgActionOccurs(cgId,text))
+    let cg
+    if (matches.length) {
+      const catalog = await scenes()
+      const local = {...state,place:id}
+      cg = matches.find(cgId=>{
+        const scene = catalog?.rules[cgId]
+        if (!scene) return false
+        const rule = effectiveCgRule(state,scene,cgId)
+        const cast = cgCast(text,[...new Set([scene.owner,...rule.characters])].map(person=>[person,game.personName(person)]))
+        return game.sceneConditionHolds(local,previous.trust || {},scene,rule,cast)
+      })
+    }
     await tavern.saveTurnData({gameId,turn,textVersion,data:{
       ...story,roamingPlace:{id,turn,revision:state.travelRevision || 0},roamingPlot,
-      roamingPlotPerformance:plotPerformance(previous.roamingPlot,roamingPlot,id)
+      roamingPlotPerformance:cg ? {...performance,cg} : performance
     }})
   })
   function sceneEntry(catalog,id) {
@@ -95,7 +112,8 @@ export function apply(ctx) {
     const [reply] = state.roaming && turn > 0 ? await tavern.getHistory({gameId,from:turn,to:turn}) : []
     const cast = state.roaming ? cgCast(reply?.rawText || reply?.text,rule.characters.map(id=>[id,game.personName(id)])) : undefined
     return {revision:state.revision,...rule,
-      eligible:game.sceneConditionHolds(current,story.trust || {},scene,rule,cast),
+      eligible:(!state.roaming || cgActionOccurs(id,reply?.rawText || reply?.text)) &&
+        game.sceneConditionHolds(current,story.trust || {},scene,rule,cast),
       characters:game.sceneCharacterNames(rule.characters),places:game.sceneConditionOptions()}
   })
   tavern.stageCgPolicy?.({exclude:async ({gameId,turn,text,input}) => {
@@ -113,8 +131,7 @@ export function apply(ctx) {
     const ids = new Set(rows.flatMap(([,scene,rule])=>[scene.owner,...rule.characters]))
     const cast = state.roaming ? cgCast(text,[...ids].map(id=>[id,game.personName(id)])) : undefined
     return rows.flatMap(([id,scene,rule])=>{
-      const actions = locatedCg[id]?.actions
-      return (!actions || actions.some(action=>text?.includes(action))) &&
+      return cgActionOccurs(id,text) &&
         game.sceneConditionHolds(current,story.trust || {},scene,rule,cast) ? [] : [{packId:catalog.packId,assetId:id}]
     })
   }})
@@ -137,7 +154,7 @@ export function apply(ctx) {
     const game = await load()
     return game.deckView(await get(gameId,game))
   })
-  tavern.handle(name + '/view', async ({ gameId, table }) => {
+  tavern.handle(name + '/view', async ({ gameId, table, atlas }) => {
     const game = await load()
     const headPromise = tavern.getTurnState({gameId})
     const [state,head,record] = await Promise.all([get(gameId,game),headPromise,
@@ -148,7 +165,8 @@ export function apply(ctx) {
         roamingPlace(gameId,game,state,head.turn,story),
         table && !state.battle ? roamingDuelCue(gameId,game,state,head) : null
       ])
-      return {...game.project({...state,place}),duelCue}
+      const local = {...state,place}
+      return {...game.project(local),duelCue,...(atlas ? {mapCommissions:game.mapCommissions(local)} : {})}
     }
     const campaign = state.campaign
     const saved = story.campaignNote
@@ -170,12 +188,14 @@ export function apply(ctx) {
     return reply?.textVersion === textVersion ? reply.text : null
   })
   tavern.handle(name + '/plot-journal', async ({gameId}) => {
-    const game = await load()
-    const [state,head] = await Promise.all([get(gameId,game),tavern.getTurnState({gameId})])
+    const game = load()
+    const headRequest = tavern.getTurnState({gameId})
+    const [state,head,story] = await Promise.all([game.then(value=>get(gameId,value)),headRequest,
+      headRequest.then(({turn})=>storyData(gameId,turn))])
     if (!state.roaming) return null
-    const story = await storyData(gameId,head.turn)
-    const place = await roamingPlace(gameId,game,state,head.turn,story)
-    return {...plotJournal(story.roamingPlot,game.placeName,place),busy:head.busy || Boolean(state.battle)}
+    const runtime = await game
+    const place = await roamingPlace(gameId,runtime,state,head.turn,story)
+    return {...plotJournal(story.roamingPlot ?? state.roamingPlot,runtime.placeName,place),busy:head.busy || Boolean(state.battle)}
   })
   tavern.handle(name + '/scene-history', async ({gameId,scene}) => {
     const game = await load()
@@ -322,9 +342,9 @@ export function apply(ctx) {
         const pressure = roamingPressure(game.localRegion(place))
         const {speakers,lore} = await roamingIndex()
         const previous = await storyData(gameId,turn-1)
-        const progress = previous.roamingPlot
+        const progress = previous.roamingPlot ?? state.roamingPlot
         const plot = plotPrompt(progress,input,game.placeName(place),game.placeName)
-        const current = plot ? plotScene(progress) : null
+        const current = plot ? plotSceneForInput(progress,input) : null
         const named = input ? Object.keys(speakers).filter(person=>input.includes(person)) : []
         const destinations = input ? locations.filter(location=>input.includes(location)).slice(0,3) : []
         const people = [...new Set([...named,...destinations.flatMap(location=>game.roamingResidents(game.findPlace(location))),
@@ -342,11 +362,18 @@ export function apply(ctx) {
         const result = duel?.outcome && duel.finishedAt+1===turn && await tavern.getTurn({gameId,turn:duel.finishedVersion ? duel.finishedAt : duel.turn})
         const receipt = result && result.textVersion===(duel.finishedVersion || duel.textVersion)
           ? '\n'+roamingDuelReceipt(duel,game.placeName(duel.place)) : ''
+        const openingIdentity = state.roamingIdentity ??
+          (await tavern.getTurn({gameId,turn:1}))?.variables?.stat_data?.teyvat_roaming_identity
+        const identity = typeof openingIdentity==='string' ? openingIdentity : ''
+        const playerName = typeof openingIdentity==='string' ? await tavern.getPlayerName({gameId}) : ''
         return '【漫游现场】\n确认的地点：'+placeName+'。简短动作也要交代可用的发现、现场反应和实际变化。只观察时，保持玩家原来的站位。角色可以开条件，实际交付、付款与承诺等玩家明说。'+
+          (playerName?'\n本局玩家称呼：'+JSON.stringify(playerName)+'。按角色实际知道的称呼对话。':'')+
+          (identity?'\n玩家开局自述的身份或来历：'+JSON.stringify(identity)+'。作为这局的角色背景，是否向当地人透露由玩家决定。':'')+
           (pressure?'\n当地背景，按本局时序和玩家关心的事取用：'+pressure:'')+
-          '\n舞台地点名：'+[...new Set([placeName,...locations])].join('、')+'。从玩家最后实际行动或说话的地标开场。若地点变了，先单独写一行〔抵达：完整地点名〕，再写现场。'+
+          '\n舞台地点名：'+[...new Set([placeName,...locations,...(current ? [game.placeName(current.place)] : [])])].join('、')+'。从玩家最后实际行动或说话的地标开场。若地点变了，先单独写一行〔抵达：完整地点名〕，再写现场。'+
           (grounded.length?'\n本轮参考资料，以实际到场和经历为准。\n'+grounded.join('\n'):'')+
           (plot?'\n'+plot:'')+
+          game.commissionPrompt({...state,place})+
           receipt+
           (roster.length?'\n本轮可能遇到的人物。按实际到场情况使用；台词另起一段写成气泡，照抄下面的标识和人名。\n'+roster.join('\n'):'')
       }

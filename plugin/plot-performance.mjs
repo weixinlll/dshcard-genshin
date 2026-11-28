@@ -1,6 +1,10 @@
 const styles = `
   .teyvat-plot-scene{flex:1;min-width:0;position:relative;isolation:isolate;overflow:hidden}
   .teyvat-plot-scene::before,.teyvat-plot-scene::after{content:"";position:absolute;inset:0;opacity:0}
+  .teyvat-plot-scene figure{position:absolute;inset:.65rem;display:grid;place-items:center;margin:0;
+    animation:teyvat-plot-title 2150ms ease-in-out both}
+  .teyvat-plot-scene img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;
+    filter:drop-shadow(0 12px 25px #0c132acc)}
   .teyvat-plot-scene.wind::before,.teyvat-plot-scene.storm::before{
     background:linear-gradient(165deg,transparent 25%,#bcf9ed56 42%,transparent 46%,#dcfcf46b 50%,transparent 55%);
     inset:-45%;animation:teyvat-plot-wind 850ms ease-out both
@@ -28,6 +32,15 @@ const styles = `
       radial-gradient(ellipse at 75% 95%,#f7876372,transparent 42%);
     animation:teyvat-plot-lift 850ms ease-out both
   }
+  .teyvat-plot-scene.moon::before{
+    background:radial-gradient(ellipse at 58% 26%,#e0e6ff80,transparent 48%),
+      radial-gradient(ellipse at bottom,#93a6ec65,transparent 64%);
+    animation:teyvat-plot-bloom 1050ms ease-out both
+  }
+  .teyvat-plot-scene.frost::before{
+    background:linear-gradient(167deg,transparent 32%,#c8dffa7a 48%,transparent 64%),linear-gradient(#203a59a0,transparent 70%);
+    inset:-30%;animation:teyvat-plot-wind 1000ms ease-out both
+  }
   .teyvat-plot-scene.curtain::before,.teyvat-plot-scene.curtain::after{width:24%;background:linear-gradient(90deg,#51283dbb,transparent);animation:teyvat-plot-curtain 850ms ease-out both}
   .teyvat-plot-scene.curtain::after{inset:0 0 0 auto;scale:-1 1}
   .teyvat-plot-chapter{
@@ -46,9 +59,10 @@ const styles = `
   @media(prefers-reduced-motion:reduce){.teyvat-plot-scene{display:none}}
 `
 
-export function plotPerformanceElement(h,cue) {
-  return h('div',{className:'teyvat-plot-scene '+cue.effect},
+export function plotPerformanceElement(h,cue,cg) {
+  return h('div',{className:'teyvat-plot-scene '+(cue.effect || '')},
     h('style',null,styles),
+    cg && h('figure',null,h('img',{src:cg.url,alt:cg.name})),
     cue.title && h('div',{className:'teyvat-plot-chapter'},
       h('span',null,cue.chapter),h('strong',null,cue.title)))
 }
