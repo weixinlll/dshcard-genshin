@@ -29,13 +29,12 @@
   const theme = page?.data?.()?.theme
   Object.entries({ink:theme?.surfaceText,font:theme?.fontFamily,accent:theme?.accent,'accent-ink':theme?.accentText})
     .forEach(([name,value])=>{ if (value) document.documentElement.style.setProperty('--'+name,value) })
-  let started = false, pending = false, opened = false, covered = false
+  let started = false, pending = false, opened = false
   let returnTimer
   async function openPanel() {
     if (pending || opened) return
     started = true
     pending = true
-    covered = false
     status.textContent = '正在读取PAGE_LABEL…'
     progress.hidden = false
     recovery.hidden = true
@@ -48,6 +47,9 @@
       status.textContent = '返回舞台'
       progress.hidden = true
       recovery.hidden = false
+      // Re-read visibility even when the host opened and closed the panel between paints.
+      observer.unobserve(main)
+      observer.observe(main)
     } catch (error) {
       progress.hidden = true
       recovery.hidden = false
@@ -67,13 +69,12 @@
   page?.onCloseRequest?.(closePage)
   // Some hosts hide this document while their plugin panel is open and reveal it on dismissal.
   const observer = new IntersectionObserver(([entry])=>{
-    if (!entry.isIntersecting) {
-      if (started) covered = true
-    } else if (!started) {
+    if (!entry.isIntersecting) return
+    if (!started) {
       void openPanel()
-    } else if (opened && covered) {
-      observer.disconnect()
-      void closePage()
+    } else if (opened) {
+      // The host rejects close while its plugin panel is active.
+      void page.close().catch(()=>{})
     }
   })
   observer.observe(main)

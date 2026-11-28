@@ -1,12 +1,12 @@
 # Teyvat Roaming · 提瓦特漫游
 
-[简体中文](README.md) · [Current release v1.21.26](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.26)
+[简体中文](README.md) · [Current release v1.21.27](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.27)
 
 Teyvat Roaming is an unofficial Genshin Impact adventure for the DSH Tavern stage. You arrive in Teyvat as yourself. Follow clues toward major events from the original, explore somewhere else, spend time with local characters, or talk someone into a game of Genius Invokation. Tavern's configured model continues the story, the stage presents it, and confirmed developments can carry into later turns. The play interface and story are in Simplified Chinese.
 
 ![v1.21.21 gameplay back at the Cat's Tail after a match with Diona](docs/images/v12121-stage.webp)
 
-## v1.21.26
+## v1.21.27
 
 The story journal, card table, and journey panels now load their content automatically. They show progress while loading and offer a retry or a return to the stage on failure. The atlas paints its overview first and loads visible map tiles in batches. Resuming a save goes straight to the resume screen.
 
@@ -101,7 +101,7 @@ An unmodified DSH Tavern 3.4.0 test environment used compatibility pages and pas
 
 ## Install and try it
 
-1. Download `teyvat-roaming-v1.21.26.dshcard` and import it in the DSH Tavern character library. To keep existing saves, select the original card and use **Update** with that same file. [Full download](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.26/teyvat-roaming-v1.21.26.dshcard)
+1. Download `teyvat-roaming-v1.21.27.dshcard` and import it in the DSH Tavern character library. To keep existing saves, select the original card and use **Update** with that same file. [Full download](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.27/teyvat-roaming-v1.21.27.dshcard)
 2. Start a new game or resume from play history. Open the stage, choose **启程**, select an opening, then choose **开始旅程**. In ordinary chat, press `F12` or use the stage button to return.
 3. At the end of an exchange, use **自由输入** and press Enter to send your action. Free-form dialogue uses your configured Tavern model. Live speech uses the host's speech service.
 

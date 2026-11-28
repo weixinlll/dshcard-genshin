@@ -1,12 +1,12 @@
 # 提瓦特漫游 · Teyvat Roaming
 
-[English](README.en.md) · [当前发行版 v1.21.26](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.26)
+[English](README.en.md) · [当前发行版 v1.21.27](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.27)
 
 《提瓦特漫游》是运行在 DSH Tavern 舞台里的《原神》非官方同人互动冒险。你以自己的身份来到提瓦特，可以顺着线索接近原作的重要事件、改道旅行、与感兴趣的人物相处，或在一段对白里谈成一场七圣召唤。酒馆模型续写故事，舞台把眼前发生的事演出来，已经确认的经历会进入后续回合。
 
 ![v1.21.21 实机画面，与迪奥娜打完牌后回到猫尾酒馆的舞台对白](docs/images/v12121-stage.webp)
 
-## v1.21.26
+## v1.21.27
 
 主线记录、七圣牌桌和旅程面板会直接加载内容。等待时可看到读取状态，失败后可以重试或回到舞台。旅行地图先显示总览，再分批补齐视野内的细节。继续旧存档会直接显示续玩标题。
 
@@ -103,7 +103,7 @@ v1.21.21 优先绘制地图总览、载入人物志当前立绘，再补地图�
 
 ## 安装和快速体验
 
-1. 下载 `teyvat-roaming-v1.21.26.dshcard` 并导入人物卡库。已有本卡时，用原卡的「更新」导入同一个文件以沿用存档。 [下载完整包](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.26/teyvat-roaming-v1.21.26.dshcard)
+1. 下载 `teyvat-roaming-v1.21.27.dshcard` 并导入人物卡库。已有本卡时，用原卡的「更新」导入同一个文件以沿用存档。 [下载完整包](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.27/teyvat-roaming-v1.21.27.dshcard)
 2. 新开一局或从游玩历史继续。打开舞台后点「启程」，选好开场再点「开始旅程」。在普通对话界面可按 `F12` 或点「舞台」返回。
 3. 读完当前一轮，用「自由输入」写自己的行动或台词，按回车发送。自由剧情使用 DSHT 里已配置的模型，实时配音使用酒馆的语音后端。
 
