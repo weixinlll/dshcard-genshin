@@ -55,9 +55,7 @@ export default `
 .teyvat-chapter-nav button{font-size:1.4em;min-width:2.75rem;padding:0}
 .teyvat-chapter-nav small{color:var(--teyvat-muted);font-size:.8em}
 .teyvat-chapter-nav h2{margin:.1rem 0;font:600 clamp(1.05rem,2.4vw,1.45rem)/1.3 var(--teyvat-title-font)}
-.teyvat-chapter-roles,.teyvat-chapter-footer{display:flex;gap:.4rem;flex-wrap:wrap}
-.teyvat-chapter-roles{justify-content:center}
-.teyvat-chapter-roles button{flex:1 0 auto;padding-inline:.6rem}
+.teyvat-chapter-footer{display:flex;gap:.4rem;flex-wrap:wrap}
 .teyvat-chapter-footer{justify-content:space-between;border-top:1px solid var(--teyvat-edge);padding-top:.5rem}
 .teyvat-chapter-preview button:not(:disabled):is([aria-pressed=true],[data-start],:hover){
   color:var(--teyvat-on-accent);background:var(--teyvat-accent);border-color:var(--teyvat-accent)}
@@ -307,6 +305,12 @@ export default `
 .teyvat-battle-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-inline-start:auto}
 .teyvat-workspace .teyvat-battle-catalogue {min-height:38px;padding-inline:13px;border-radius:6px;color:#f5e3bc;background:#263d55;border-color:#baa478}
 .teyvat-table-layout {min-width:0;container-type:inline-size}
+.teyvat-table-status {
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.3rem .85rem;
+  margin-block-end:.55rem;padding:.45rem .85rem;border:1px solid #bda576;border-radius:.45rem;
+  background:#263a50;color:#f5e7c9;font-size:.86rem;font-variant-numeric:tabular-nums
+}
+.teyvat-table-status strong {color:#ffe1a2;font-size:1rem}
 .teyvat-workspace .teyvat-match {
   --card-width:clamp(64px,12dvh,118px);
   position:relative;display:grid;isolation:isolate;box-sizing:border-box;
@@ -430,7 +434,7 @@ export default `
 @container (min-width:681px) {
   .teyvat-reader-table .teyvat-match {
     --card-width:clamp(60px,10dvh,102px);
-    height:max(25rem,calc(100dvh - var(--fk-area-t, 0px) - 8rem));
+    height:max(25rem,calc(100dvh - var(--fk-area-t, 0px) - 10.5rem));
     min-height:0;padding:clamp(12px,1.5dvw,24px);
   }
 }

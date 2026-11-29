@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {tableClientOptions} from '../table-client.mjs'
 import {plotMarker} from '../plugin/roaming-plot.mjs'
-import {coastOpening,roamOpening} from '../plugin/roaming.mjs'
+import {coastOpening,roamOpening,roamingCommissionLine,roamingCommissionProgressLine} from '../plugin/roaming.mjs'
 import {addRoamingStagePages,roamingEntrance,roamingStageDirections} from './roaming-stage-pages.mjs'
 import {addCgRecallAliases,plotCgMedia} from '../plugin/stage-cg.mjs'
 
@@ -44,6 +44,9 @@ try {
 
   const regex = card.data.extensions.regex_scripts.find(rule=>rule.id==='teyvat-roaming-hide-plot')
   regex.findRegex = plotMarker.toString()
+  card.data.extensions.regex_scripts.push({...regex,id:'teyvat-roaming-hide-commission',
+    scriptName:'隐藏协会委托标记',findRegex:roamingCommissionLine.toString()},
+    {...regex,id:'teyvat-roaming-hide-commission-progress',scriptName:'隐藏委托记录标记',findRegex:roamingCommissionProgressLine.toString()})
   const stage = card.data.extensions.dsh_tavern
   card.data.first_mes = coastOpening.text
   card.data.alternate_greetings = [roamOpening.text]
@@ -99,7 +102,7 @@ try {
     .map(file=>({...file,path:file.path.slice(bundlePrefix.length)})))
   const entrance = manifest.assets.find(asset=>asset.kind==='entrances' && asset.id==='roaming-white-title')
   entrance.entrance = validateStageEntrance(roamingEntrance(video.id))
-  await addRoamingStagePages(stage,await read(pack.path+bundlePrefix+video.poster),[coastOpening,roamOpening])
+  await addRoamingStagePages(stage,await read(pack.path+bundlePrefix+video.poster),[coastOpening,roamOpening],coastImage)
   validateCardPages(stage.pages)
   validateOpeningSetupSpec(stage.openingSetup)
   pack.contentHash = manifest.contentHash = await computeContentHash(manifest)
@@ -125,7 +128,7 @@ try {
     [pack.path+coastImagePath,coastImage],
     [cataloguePath,Buffer.from('export default '+JSON.stringify(catalogue)+'\n')],
     [plugin.path+'package.json',pluginPackage],[plugin.path+'client.js',client.outputFiles[0].contents],
-    ...await Promise.all(['index.mjs','journey.mjs','roaming.mjs','roaming-plot.mjs','mondstadt.mjs','northern-plot.mjs','stage-cg.mjs','map-commission-sites.mjs']
+    ...await Promise.all(['index.mjs','journey.mjs','roaming.mjs','roaming-plot.mjs','campaign.mjs','mondstadt.mjs','northern-plot.mjs','stage-cg.mjs','map-commission-sites.mjs']
       .map(async file=>[plugin.path+file,await readFile('plugin/'+file)]))
   ])
   await mkdir(dirname(output),{recursive:true})

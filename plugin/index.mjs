@@ -1,7 +1,7 @@
 import {letterPrompt,letterScene,advanceLetter,currentLetter} from './letters.mjs'
 import {campaignActions,campaignInputActions,campaignNotes,campaignPrompt} from './campaign.mjs'
 import {availableThreads,updateThread,pairs} from './threads.mjs'
-import {roamingArrival,roamingArrivalFromOpening,roamingDirection,roamingDuelOffer,roamingDuelReceipt,roamingPressure} from './roaming.mjs'
+import {acceptsCommission,asksForCommission,commissionProgress,declinesCommission,roamingArrival,roamingArrivalFromOpening,roamingCommissionOffer,roamingDirection,roamingDuelOffer,roamingDuelReceipt,roamingPressure,roamingSpeakers} from './roaming.mjs'
 import {advanceRoamingPlot,plotJournal,plotPerformance,plotPrompt,plotSceneForInput} from './roaming-plot.mjs'
 import {cgActionOccurs,cgCast,effectiveCgRule,plotCgIds} from './stage-cg.mjs'
 import {readFile} from 'node:fs/promises'
@@ -32,14 +32,16 @@ export function apply(ctx) {
     const head = turn ?? (await tavern.getTurnState({ gameId })).turn
     return head > 0 ? (await tavern.readTurnData({ gameId, turn: head }))?.data || {} : {}
   }
-  async function roamingPlace(gameId,game,state,turn,story) {
+  async function roamingPlace(gameId,game,state,turn,story,previous,reply) {
     const recorded = story.roamingPlace
     const revision = state.travelRevision || 0
     if (recorded && recorded.turn===turn) return recorded.revision===revision ? recorded.id : state.place
     if (turn<=1) return state.place
-    const [[reply], previous] = await Promise.all([
-      tavern.getHistory({gameId,from:turn,to:turn}),storyData(gameId,turn-1)
-    ])
+    if (!previous) {
+      [[reply],previous] = await Promise.all([
+        tavern.getHistory({gameId,from:turn,to:turn}),storyData(gameId,turn-1)
+      ])
+    }
     const last = previous.roamingPlace
     const place = last?.revision===revision ? last.id : state.place
     const text = reply?.rawText || reply?.text
@@ -67,6 +69,11 @@ export function apply(ctx) {
     state.roamingDuelResult = result
     return result
   }
+  function namedCommission(input,state,game) {
+    if (!asksForCommission(input) || declinesCommission(input) || state.commission || state.battle) return null
+    const matches = game.mapCommissions(state).filter(job=>input.includes(job.label))
+    return matches.length===1 ? {...matches[0],map:true} : null
+  }
   tavern.onTurnSettled(async ({gameId,turn,textVersion,greeting})=>{
     if (greeting) return
     const game = await load()
@@ -75,9 +82,35 @@ export function apply(ctx) {
     const [story,previous,[reply]] = await Promise.all([
       storyData(gameId,turn),storyData(gameId,turn-1),tavern.getHistory({gameId,from:turn,to:turn})
     ])
-    const id = await roamingPlace(gameId,game,state,turn,story)
+    const id = await roamingPlace(gameId,game,state,turn,story,previous,reply)
     const fromPlace = await roamingPlace(gameId,game,state,turn-1,previous)
     const text = reply?.rawText || reply?.text
+    const input = reply?.input
+    const selected = namedCommission(input,state,game)
+    const offered = selected || previous.roamingCommissionOffer
+    const eligible = offered && (offered.map ? game.mapCommissions(state).some(job=>!job.active && job.id===offered.id)
+      : game.roamingCommission({...state,place:fromPlace})?.id===offered.id)
+    const accept = eligible && acceptsCommission(input,offered,!offered.map && previous.roamingCommissionFresh!==false)
+    let action
+    if (accept) action = {type:'accept-map-commission',id:offered.id}
+    else if (state.commission && !state.battle) {
+      if (/^(?:我(?:们)?(?:把|要|就)?|还是|那就)?(?:放回|取消)(?:这份|这张|这单|当前|手上这份)?(?:委托|差事)/u.test(input || '') &&
+        !/[?？]|如果|暂时不|先不/u.test(input)) action = {type:'cancel-commission'}
+      else if (!state.commissionCard) {
+        action = commissionProgress(input,text,id===state.commission)
+        if (action?.type==='report-commission' && !state.commissionClue) action = undefined
+      }
+    }
+    if (action) {
+      // Ignore a proposal already applied by a same-turn retry or superseded by a map action.
+      await act({gameId,revision:state.revision,action})
+        .catch(error=>{ if (error.message!=='旅程已在另一处更新，请刷新面板。') throw error })
+    }
+    const freshOffer = !offered?.map && !action && !declinesCommission(input) && asksForCommission(input) &&
+      !game.reportedCommission(state,input)
+      ? roamingCommissionOffer(text,game.roamingCommission({...state,place:id})) : null
+    const offer = freshOffer || (!action && eligible && (offered.map || game.localRegion(id)===game.localRegion(fromPlace)) &&
+      !declinesCommission(input) ? offered : null)
     const priorPlot = previous.roamingPlot ?? state.roamingPlot
     const roamingPlot = advanceRoamingPlot(priorPlot,{input:reply?.input,text,place:id,fromPlace,placeName:game.placeName})
     const performance = plotPerformance(priorPlot,roamingPlot,id)
@@ -95,7 +128,8 @@ export function apply(ctx) {
       })
     }
     await tavern.saveTurnData({gameId,turn,textVersion,data:{
-      ...story,roamingPlace:{id,turn,revision:state.travelRevision || 0},roamingPlot,
+      ...story,roamingPlace:{id,turn,revision:state.travelRevision || 0},roamingPlot,roamingCommissionOffer:offer,roamingCommissionFresh:Boolean(freshOffer),
+      roamingSpeakers:roamingSpeakers(text).slice(0,8),
       roamingPlotPerformance:cg ? {...performance,cg} : performance
     }})
   })
@@ -183,6 +217,14 @@ export function apply(ctx) {
     }
     return game.project(state, story.trust, story.arrival, story.memories, story.book, story.threads, note)
   })
+  tavern.handle(name + '/travel-status',async ({gameId})=>{
+    const game = await load()
+    const [state,{turn},playerName] = await Promise.all([get(gameId,game),tavern.getTurnState({gameId}),tavern.getPlayerName({gameId})])
+    const place = state.roaming ? await roamingPlace(gameId,game,state,turn,await storyData(gameId,turn)) : state.place
+    const identity = state.roamingIdentity ?? (await tavern.getTurn({gameId,turn:1}))?.variables?.stat_data?.teyvat_roaming_identity
+    return {...game.travelStatus({...state,place}),placeId:place,playerName,
+      identity:typeof identity==='string' ? identity : ''}
+  })
   tavern.handle(name + '/scene-reply', async ({gameId,turn,textVersion}) => {
     const reply = await tavern.getTurn({gameId,turn})
     return reply?.textVersion === textVersion ? reply.text : null
@@ -229,8 +271,13 @@ export function apply(ctx) {
     if (state.roaming) {
       const plot = current?.roamingPlotPerformance
       const duel = ready ? await roamingDuelCue(gameId,game,state,head) : null
+      const offer = ready && current?.roamingCommissionOffer
+      const available = offer && game.roamingCommission({...state,place:await roamingPlace(gameId,game,state,turn,current)})
+      const commission = offer && current.roamingCommissionFresh!==false && available?.id===offer.id
+        ? {kind:'roamingCommission',...offer,textVersion:head.textVersion} : null
       if (!current && !head.greeting && !duel) return {primary:{plotPending:true}}
-      return {primary:plot ? {...duel,textVersion:head.textVersion,plot} : duel}
+      const action = duel || commission
+      return {primary:plot ? {...action,textVersion:head.textVersion,plot} : action}
     }
     if (!ready || state.battle) return {}
     const cues = {}
@@ -347,9 +394,12 @@ export function apply(ctx) {
         const current = plot ? plotSceneForInput(progress,input) : null
         const named = input ? Object.keys(speakers).filter(person=>input.includes(person)) : []
         const destinations = input ? locations.filter(location=>input.includes(location)).slice(0,3) : []
+        const recentVoices = previous.roamingPlace?.id===place && previous.roamingPlace.revision===(state.travelRevision || 0)
+          ? previous.roamingSpeakers || [] : []
+        const knownVoices = recentVoices.filter(person=>Object.hasOwn(speakers,person))
         const people = [...new Set([...named,...destinations.flatMap(location=>game.roamingResidents(game.findPlace(location))),
           ...(current ? [current.speaker,...(current.cast || [])] : []),
-          ...game.roamingResidents(place)])].slice(0,8)
+          ...knownVoices,...game.roamingResidents(place)])].slice(0,8)
         const roster = people.flatMap(person=>{
           if (!Object.hasOwn(speakers,person)) return []
           const {id,emotions} = speakers[person]
@@ -366,16 +416,35 @@ export function apply(ctx) {
           (await tavern.getTurn({gameId,turn:1}))?.variables?.stat_data?.teyvat_roaming_identity
         const identity = typeof openingIdentity==='string' ? openingIdentity : ''
         const playerName = typeof openingIdentity==='string' ? await tavern.getPlayerName({gameId}) : ''
+        const selected = namedCommission(input,state,game)
+        const offered = selected || previous.roamingCommissionOffer
+        const commission = offered?.map
+          ? game.mapCommissions(state).find(job=>!job.active && job.id===offered.id)
+          : (asksForCommission(input) || offered) && game.roamingCommission({...state,place})
+        const confirms = commission && offered?.id===commission.id &&
+          acceptsCommission(input,offered,!offered.map && previous.roamingCommissionFresh!==false)
+        const completedJob = asksForCommission(input) && game.reportedCommission(state,input)
+        const commissionTalk = completedJob ? '\n【协会档案】'+game.placeName(completedJob)+
+          '的委托已交付。让在场人说明进度或查到的回执。' : confirms
+          ? '\n【协会答复】玩家已明确接下'+commission.label+'的委托。按现场回应登记，交代已有的缘由和路线；何时出发由玩家决定。'
+          : commission && offered?.id===commission.id
+            ? '\n【'+(offered.map?'地图上的协会告示':'待答复的协会委托')+'】'+commission.label+'：'+commission.lead+'。如果玩家问细节或商量，接着谈，保持尚未登记。只让实际在场的人回答。'
+            : commission && asksForCommission(input)
+              ? '\n【协会备选委托】'+commission.label+'：'+commission.lead+
+                '。如果凯瑟琳确实当面邀请玩家接下这件事，让她在对白里说清地点与缘由，然后另起一行写〔协会委托：'+commission.label+'〕。在其他地方可以听见相关传闻。'
+              : ''
         return '【漫游现场】\n确认的地点：'+placeName+'。简短动作也要交代可用的发现、现场反应和实际变化。只观察时，保持玩家原来的站位。角色可以开条件，实际交付、付款与承诺等玩家明说。'+
           (playerName?'\n本局玩家称呼：'+JSON.stringify(playerName)+'。按角色实际知道的称呼对话。':'')+
           (identity?'\n玩家开局自述的身份或来历：'+JSON.stringify(identity)+'。作为这局的角色背景，是否向当地人透露由玩家决定。':'')+
           (pressure?'\n当地背景，按本局时序和玩家关心的事取用：'+pressure:'')+
           '\n舞台地点名：'+[...new Set([placeName,...locations,...(current ? [game.placeName(current.place)] : [])])].join('、')+'。从玩家最后实际行动或说话的地标开场。若地点变了，先单独写一行〔抵达：完整地点名〕，再写现场。'+
           (grounded.length?'\n本轮参考资料，以实际到场和经历为准。\n'+grounded.join('\n'):'')+
+          (knownVoices.length?'\n上一轮在此地曾发言：'+knownVoices.join('、')+'。继续回应称呼和前情，按已经演出的进退场决定谁仍在这里。':'')+
           (plot?'\n'+plot:'')+
-          game.commissionPrompt({...state,place})+
+          game.commissionPrompt({...state,place},input)+
+          commissionTalk+
           receipt+
-          (roster.length?'\n本轮可能遇到的人物。按实际到场情况使用；台词另起一段写成气泡，照抄下面的标识和人名。\n'+roster.join('\n'):'')
+          (roster.length?'\n本轮可能遇到的人物。按实际到场情况使用。每次开口单独写成一条舞台气泡，用下面的标识和人名，格式 @bubble:标识|人名|表情|[台词]。较长的交谈按自然停顿分行，留给玩家回应。\n'+roster.join('\n'):'')
       }
       const campaign = campaignPrompt(state.campaign,game.placeName,story.campaignNote)
       if (campaign) return campaign
@@ -395,7 +464,7 @@ export function apply(ctx) {
       return (
         '【提瓦特旅程】' +
         game.description(scene, story.trust, story.memories) + '\n'+loreIndex+'\n'+game.castBackground(scene,input) +
-        game.commissionPrompt(state) +
+        game.commissionPrompt(state,input) +
         '\n'+letterPrompt(currentLetter(state.letter,story.book),scene.place,input,game.placeName,turn)+
         (personal.length?'\n【伙伴自己的事】\n'+personal.join('\n'):'')+
         '\n当玩家把注意力给某位伙伴，从其职业、已知关系和本局的实际经历中发展她自己的难题。主线和人物故事各自等待玩家，别同时抛出多件差事。人物不在场就留待相见。未经历的材料只在玩家触及时逐步演出，不预演下一幕。'+

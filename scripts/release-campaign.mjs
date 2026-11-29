@@ -7,7 +7,7 @@ import {mkdir,readFile} from 'node:fs/promises'
 import {build} from 'esbuild'
 import {tableClientOptions} from '../table-client.mjs'
 import {campaignStarts,advanceCampaign,campaignView,startCampaign} from '../plugin/campaign.mjs'
-import {roamOpening,roamingArrivalLine,roamingDuelLine} from '../plugin/roaming.mjs'
+import {roamOpening,roamingArrivalLine,roamingCommissionLine,roamingCommissionProgressLine,roamingDuelLine} from '../plugin/roaming.mjs'
 import {plotMarker} from '../plugin/roaming-plot.mjs'
 import {addRoamingStagePages,roamingStageDirections} from './roaming-stage-pages.mjs'
 import {addCgRecallAliases,plotCgMedia} from '../plugin/stage-cg.mjs'
@@ -133,6 +133,8 @@ try {
   const sceneMarkerRules = [
     ['teyvat-roaming-hide-arrival','隐藏舞台换景标记',roamingArrivalLine],
     ['teyvat-roaming-hide-duel','隐藏舞台牌桌标记',roamingDuelLine],
+    ['teyvat-roaming-hide-commission','隐藏协会委托标记',roamingCommissionLine],
+    ['teyvat-roaming-hide-commission-progress','隐藏委托记录标记',roamingCommissionProgressLine],
     ['teyvat-roaming-hide-plot','隐藏主线进度标记',plotMarker]
   ]
   card.data.extensions.regex_scripts = [

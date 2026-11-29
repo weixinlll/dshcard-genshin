@@ -5,63 +5,73 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>提瓦特漫游</title>
 <style>
-  :root{color-scheme:dark;--paper:#fff4db;--gold:#e4c68a;--ink:#132533}
+  :root{color-scheme:light;--paper:#fff8e6;--gold:#f0d49c;--ink:#263d51}
   *{box-sizing:border-box}
   [hidden]{display:none!important}
-  body{margin:0;color:var(--paper);font:1rem/1.55 system-ui,"Microsoft YaHei",sans-serif;background:#203c50}
+  body{margin:0;color:var(--paper);font:1rem/1.5 system-ui,"Microsoft YaHei",sans-serif;background:#507f9e}
   #land,.wash{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-  #land{object-fit:cover;object-position:68% center}
-  .wash{background:linear-gradient(90deg,#132431fa 0%,#152b3de8 23%,#1b354a6b 49%,transparent 72%),linear-gradient(0deg,#102238ad,transparent 34%)}
-  main{isolation:isolate;display:grid;align-items:center;min-block-size:100dvh;padding:clamp(2.25rem,7vh,5rem) clamp(1.5rem,8vw,10rem)}
-  .intro{width:min(100%,26rem)}
-  .location{margin:0;color:var(--gold);font-size:.86rem;letter-spacing:.2em}
-  h1{margin:.25rem 0 .5rem;color:#fff8e7;font:600 clamp(2.5rem,5vw,5.2rem)/1.15 "Songti SC","Noto Serif CJK SC","SimSun",serif;letter-spacing:.05em;text-wrap:balance}
-  [data-setup] h1{font-size:clamp(2.35rem,4.3vw,4.25rem)}
-  .divider{display:flex;align-items:center;gap:.5rem;margin:1.05rem 0 1.3rem;color:var(--gold)}
-  .divider::before{content:"";background:currentColor;width:.42rem;height:.42rem;rotate:45deg}
-  .divider::after{content:"";width:8rem;height:1px;background:linear-gradient(90deg,currentColor,transparent)}
-  .description{max-inline-size:23rem;margin:0 0 1.4rem;color:#f2ecd9;text-wrap:pretty}
-  form{display:grid;gap:.85rem}
-  .fields{display:grid;gap:.7rem;margin:0;padding:.85rem 1rem 1rem;min-width:0;border:1px solid #efce8e68;border-radius:.5rem;background:#10243688}
-  .opening-scenes{display:flex;flex-wrap:wrap;gap:.35rem .6rem;padding:0;border:0;margin:0 0 .2rem}
-  .opening-scenes legend{padding:0 0 .3rem}
-  .opening-scenes label{display:inline-flex;align-items:center;gap:.4rem;padding:0 .65rem;min-height:48px;
-    background:#112635;border:1px solid #d3e0e288;border-radius:.3rem;cursor:pointer}
-  .opening-scenes label:has(:checked){border-color:var(--gold);color:#fff3d4}
-  .opening-scenes input{margin:0;padding:0;min-height:0;width:auto;accent-color:var(--gold)}
-  legend{padding:0 .45rem;color:var(--gold);font-size:.9rem}
-  .field{display:grid;gap:.22rem}
-  label{color:#fff2d8;font-size:.9rem}
-  input,button{min-block-size:48px;font:inherit}
-  input{width:100%;padding:.55rem .7rem;border:1px solid #d3e0e288;border-radius:.3rem;color:#fff9e8;background:#112635}
-  input::placeholder{color:#c4d1d3}
-  button{cursor:pointer;border-radius:.35rem}
-  :is(input,button):focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
-  .actions{display:flex;gap:.65rem 1rem;flex-wrap:wrap;align-items:center}
-  .primary{min-inline-size:9.5rem;padding:.5rem 1.25rem;border:1px solid #f4daa0;background:linear-gradient(110deg,#fff2ce,#e9c482);color:var(--ink);font-weight:700}
-  .primary::after{content:"";display:inline-block;width:.42rem;height:.42rem;margin-inline-start:.65rem;border:solid currentColor;border-width:1px 1px 0 0;rotate:45deg;vertical-align:.12em}
-  .primary:not(:disabled):hover{background:#fff5d7}
-  .primary:disabled{cursor:wait;opacity:.7}
-  .back{border:0;padding:.4rem .3rem;color:#fff1d3;background:none}
+  #land{object-fit:cover;object-position:center 48%}
+  .wash{background:linear-gradient(180deg,#16394d29,transparent 33%,#1a35492b 48%,#142d428a 70%,#10243ce3 100%)}
+  main{isolation:isolate;display:grid;place-items:end center;min-block-size:100dvh;
+    padding:clamp(2rem,8dvh,5rem) max(1.25rem,env(safe-area-inset-right)) max(10dvh,1.75rem) max(1.25rem,env(safe-area-inset-left))}
+  .intro{width:min(100%,34rem);text-align:center}
+  .location{margin:0;color:var(--gold);font-size:.82rem;letter-spacing:.22em;text-shadow:0 1px 5px #102439}
+  h1{margin:.35rem 0;color:#fff8e9;font:700 clamp(2.3rem,6.4vw,5.45rem)/1.1 "Songti SC","Noto Serif CJK SC","SimSun",serif;
+    letter-spacing:.075em;text-shadow:0 2px 4px #182f48,0 5px 24px #1b3a58bf}
+  [data-setup] main{align-items:center}
+  [data-setup] .intro{max-width:31rem}
+  [data-setup] h1{font-size:clamp(2.05rem,5vw,3.65rem)}
+  [data-setup] .wash{background:radial-gradient(ellipse at center,#13364c9c,#16374d36 70%),linear-gradient(0deg,#142e4966,transparent)}
+  .divider{display:flex;align-items:center;justify-content:center;gap:.7rem;margin:1rem auto;color:var(--gold)}
+  .divider::before,.divider::after{content:"";width:min(9rem,27%);height:1px;background:linear-gradient(90deg,transparent,currentColor)}
+  .divider::after{transform:scaleX(-1)}
+  .divider span{width:.48rem;height:.48rem;border:1px solid currentColor;rotate:45deg;box-shadow:0 0 9px #fdcf7d}
+  .description{margin:0 auto 1rem;max-inline-size:29rem;color:#fff8e8;text-wrap:pretty;text-shadow:0 1px 4px #142e49}
+  form{display:grid;gap:1rem;padding:clamp(.9rem,3vw,1.65rem);background:#faf2df;color:var(--ink);
+    border:1px solid #e3c895;outline:4px solid #f5e4bf45;border-radius:.65rem;box-shadow:0 12px 44px #17344980;text-align:start}
+  fieldset{padding:0;border:0;margin:0;min-inline-size:0}
+  .fields{display:grid;gap:.7rem}
+  .opening-scenes{display:flex;flex-wrap:wrap;gap:.4rem}
+  .opening-scenes label{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .65rem;min-block-size:40px;
+    background:#eae0cb;border:1px solid #c4b598;border-radius:.4rem;cursor:pointer}
+  .opening-scenes label:has(:checked){border-color:#846b41;background:#fff8e7}
+  .opening-scenes input{margin:0;padding:0;min-height:0;width:auto;accent-color:#365675}
+  legend{margin:0 0 .45rem;color:#4d4a40;font-size:.9rem;font-weight:650}
+  .field{display:grid;gap:.25rem}
+  label{font-size:.88rem}
+  input,button{min-block-size:46px;font:inherit}
+  input{width:100%;padding:.45rem .65rem;border:1px solid #a8997d;border-radius:.38rem;color:#20394c;background:#fffaf0}
+  input::placeholder{color:#696255}
+  button{cursor:pointer;border-radius:1.5rem}
+  :is(input,button):focus-visible{outline:2px solid #987543;outline-offset:3px}
+  .actions{display:flex;gap:.55rem 1rem;flex-wrap:wrap;align-items:center;justify-content:center}
+  .primary{min-inline-size:10rem;padding:.5rem 1.35rem;border:1px solid #e9cb87;background:linear-gradient(145deg,#fff6df,#ead2a0);color:var(--ink);font-weight:700}
+  .primary::after{content:"";display:inline-block;width:.4rem;height:.4rem;margin-inline-start:.65rem;border:1px solid currentColor;rotate:45deg;vertical-align:.19em}
+  .primary:not(:disabled):hover{background:#fff7e4}
+  form .primary{background:#304963;color:#fff3d5;border-color:#304963}
+  form .primary:not(:disabled):hover{background:#3f5c79}
+  .primary:disabled{cursor:wait;opacity:.75}
+  .back{border:1px solid #e8ddba55;padding:.35rem .9rem;color:#fff4db;background:#19334b75}
+  form .back{color:#304355;border-color:#a69578;background:none}
   .back:hover{text-decoration:underline;text-underline-offset:.25em}
-  #status{color:#ffdfad;margin:0}
+  #status{color:#fff0d2;margin:.5rem 0 0;text-shadow:0 1px 5px #102439}
+  #status:empty{display:none}
   @media(max-width:40rem){
-    #land{object-position:71% center}
-    .wash{background:linear-gradient(0deg,#112331 4%,#132536ea 47%,#13253650 76%,transparent)}
-    main{align-items:end;padding-block-start:clamp(3.5rem,22vh,11rem);padding-block-end:max(1.5rem,env(safe-area-inset-bottom))}
-    .location{color:#ffdda2}
+    #land{object-position:62% center}
+    [data-setup] main{align-items:end}
+    main{padding-block-end:max(6dvh,1.5rem,env(safe-area-inset-bottom))}
   }
 </style>
 </head>
-<body data-opening="TEYVAT_TITLE_OPENING">
+<body data-opening="TEYVAT_TITLE_OPENING" data-land="TEYVAT_TITLE_PLACE">
   <img id="land" src="TEYVAT_TITLE_LAND" alt="" fetchpriority="high">
   <div class="wash" aria-hidden="true"></div>
   <main>
     <div class="intro">
-      <p id="location" class="location">蒙德 · 星落湖</p>
+      <p id="location" class="location">蒙德</p>
       <h1 id="heading" tabindex="-1">提瓦特漫游</h1>
-      <div class="divider" aria-hidden="true"></div>
-      <p id="description" class="description">湖对岸传来两声短哨。可莉在星落湖边等着第三声。</p>
+      <div class="divider" aria-hidden="true"><span></span></div>
+      <p id="description" class="description"></p>
       <div id="title-actions" class="actions">
         <button id="story" class="primary" type="button">启程</button>
         <button id="back" class="back" type="button">返回酒馆</button>
@@ -102,11 +112,11 @@
     const locationLabel = document.getElementById('location')
     const scenes = TEYVAT_TITLE_SCENES
     const choices = document.getElementById('opening-scenes')
-    const titleCopy = scenes.length>1 ? '从海岸启程，跟随风的线索走进蒙德。' : description.textContent
     const titlePlace = land.getAttribute('src')
-    const sceneImages = new Map([['expansion-starfell-lake',Promise.resolve(titlePlace)]])
+    const titleLocation = document.body.dataset.land
+    const sceneImages = new Map(titlePlace ? [[titleLocation,Promise.resolve(titlePlace)]] : [])
     let selected = scenes[0]
-    description.textContent = titleCopy
+    description.hidden = true
     if (scenes.length>1) {
       choices.hidden = false
       for (const scene of scenes) {
@@ -125,12 +135,12 @@
       }
     }
     if (!land.getAttribute('src')) {
-      void page.asset({kind:'backgrounds',id:'expansion-starfell-lake',size:1024}).then(url=>{land.src=url}).catch(()=>{})
+      void page.asset({kind:'backgrounds',id:titleLocation,size:1024}).then(url=>{land.src=url}).catch(()=>{})
     }
     if (resume) {
       story.textContent = '继续剧情'
       locationLabel.hidden = true
-      description.textContent = '回到上次的对话，接着说，或者出门走走。'
+      description.hidden = true
     }
     if (!openingPage && !resume) {
       // The stage finds the saved-game title first when both entry pages exist.
@@ -140,6 +150,7 @@
       const scene = selected
       heading.textContent = scene.title
       description.textContent = scene.summary
+      description.hidden = false
       locationLabel.textContent = '蒙德 · '+scene.label
       if (!sceneImages.has(scene.place)) {
         sceneImages.set(scene.place,page.asset({kind:'backgrounds',id:scene.place,size:1024})
@@ -159,8 +170,8 @@
         heading.focus()
       } else {
         heading.textContent = '提瓦特漫游'
-        locationLabel.textContent = '蒙德 · 星落湖'
-        description.textContent = titleCopy
+        locationLabel.textContent = '蒙德'
+        description.hidden = true
         if (titlePlace) land.src = titlePlace
         story.focus()
       }

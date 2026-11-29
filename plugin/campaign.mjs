@@ -59,7 +59,7 @@ const scenes = chapters.flatMap(([chapter,label,entries]) =>
     return {...(newScene || {title,place,text,lore}),id,chapter,label,actLabel,actTitle,shot,speaker,line,options}
   }))
 export const campaignStarts = chapters.map(([id,label])=>({id,label,scene:acts[id][0][0]}))
-const roles = {Lumine:'荧',Aether:'空',guide:'提瓦特当地向导'}
+const roles = {Lumine:'荧',Aether:'空',guide:'你自己'}
 const openings = campaignStarts.map(({id,label,scene})=>{
   const {title,place,shot} = scenes.find(item=>item.id===scene)
   return {id,label,title,place,shot}
@@ -240,7 +240,7 @@ export function campaignPrompt(book, placeName, record) {
   const actions = campaignActions(book)
   const trial = campaignTrial(book)
   return '【'+campaignTitle+' · '+scene.label+'／'+scene.actLabel+'／'+scene.title+'】\n'+
-    '当前身份：'+roles[book.role]+'。'+(book.role==='guide'?'玩家是当地向导，异乡旅行者是独立人物；血亲、元素经历或特殊记忆仅属于旅行者。':'玩家是这一段的旅行者，血亲与其互为线索，旅行者的选择与发言由玩家决定。')+
+    '当前身份：'+roles[book.role]+'。'+(book.role==='guide'?'玩家以自己的姓名和来历参与，异乡旅行者是独立人物；血亲、元素经历或特殊记忆仅属于旅行者。':'玩家是这一段的旅行者，血亲与其互为线索，旅行者的选择与发言由玩家决定。')+
     '地点：'+(scene.stageLocation || placeName(scene.place))+'。当前行程以本幕地点为准。在场人物与已知事件按本幕发生的时间确定。'+
     (prior?'\n本局已经留下的足迹：\n'+prior:'')+
     '\n幕启：'+scene.shot+scene.speaker+'说：「'+spokenLine(scene,book)+'」'+

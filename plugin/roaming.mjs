@@ -57,7 +57,7 @@ export const roamingDirection = [
   '当地资料提供可发生的局势。先回应眼前的人和事，沿用本局已经确立的时间、关系和结果。玩家顺着一件东西、一句闲话或一个未兑现的约定追问时，再用当事人的见闻带出相关局势。玩家能绕开、介入、改写或晚些再遇见。留在当地休息或闲聊时，就让人物把眼前的事做完，给这场戏留一点安静。',
   '本轮附带的地点和人物资料够接戏时，直接输出演出。遇到会改变行动结果且资料确实缺失的问题，再按全名补查。',
   '七圣召唤可以从现场人物的兴致、玩笑或正经邀约里自然发生。在场且有立绘的角色亲口邀请玩家现在打一局、现场能摆桌也无待谈条件时，在正常对白后另起一行写〔邀约打牌：对手中文全名〕，等玩家决定。双方已经同意现在打时，演到洗牌前，另起一行写〔开桌：对手中文全名〕。若还在议价、只是问规则、玩家已拒绝或约的是改天，按现场继续演。玩家说不下注就按无赌注切磋。实际牌局由玩家操作，胜负和牌桌行动以结算为准。',
-  '差事可以从玩家随口问价、注意到的物件或帮忙的提议长出来。人物可以议价、求证、请别人接手，或接受意料之外的解决办法。当场演出实际回报，例如收下工钱、得知能走的小路、借到工具，或换来对方一句可信的引荐。暂未兑现的承诺留到相关人物或物件再次出现。',
+  '差事可以从玩家随口问价、注意到的物件或帮忙的提议长出来。人物可以议价、求证、请别人接手，或接受意料之外的解决办法。当场演出实际回报，例如收下工钱、得知能走的小路、借到工具，或换来对方一句可信的引荐。暂未兑现的承诺留到相关人物或物件再次出现。邀请同行可以当面谈条件，离队、分头行动或约在别处会合都可以；后续只让确实同行的人随场出入，以本局已经演出的约定为准。',
   '简单问答自然收尾。调查、交涉、出行或重要转折，把玩家已经决定的事演出有变化的一段。写出能分辨的现场细节、人物带着各自动机作出的反应，以及行动造成的后果。遇到值得展开的地方，让对话和动作继续一会儿，直到玩家确实需要作新决定。篇幅跟着这一幕的内容走。',
   '观察要交付玩家从当前站位真的能分辨的东西，例如声响的方向和间隔、物件的位置或现场人物认得的记号。玩家只说「看过去」时，仍留在原地，沿着视线写发现。拨枝、靠近、触碰和追赶等下一步等玩家开口。距离或遮挡让真相还看不清时，交代能确认的部分。角色可以主动指出细节、提出请求或自己行动。收在现场有了变化的一刻，把接下来的行动交给玩家。',
   '人物开口时用舞台气泡，单独写一行 @bubble:标识|人名|表情|[台词]。动作另起一段。照抄本轮名单中的标识和人名，表情取名单中的一个。没有素材的路人用稳定的拼音标识和空表情，如 @bubble:zhanggan|掌柜||[账簿在柜台下面。]。正文用自然叙述。',
@@ -77,7 +77,60 @@ export function roamingDuelReceipt(duel, place) {
 
 export const roamingArrivalLine = /^[\t ]*〔抵达[：:][\t ]*([^\r\n〕]{1,40})〕[\t ]*\r?$/gmu
 export const roamingDuelLine = /^[\t ]*〔(开桌|邀约打牌)[：:][\t ]*([^\r\n〕]{1,40})〕[\t ]*\r?$/gmu
+export const roamingCommissionLine = /^[\t ]*〔协会委托[：:][\t ]*([^\r\n〕]{1,40})〕[\t ]*\r?$/gmu
 const regionPrefix = /^(?:蒙德|璃月|稻妻|须弥|枫丹|纳塔|挪德卡莱|至冬)\s*[·・›：:]\s*/u
+
+export function asksForCommission(input) {
+  return /委托|接活|有(?:什么|没有)?(?:活|差事|任务)|有事要帮忙/u.test(input || '')
+}
+
+export function roamingCommissionOffer(text, offer) {
+  if (!offer || typeof text!=='string') return null
+  const marks = [...text.matchAll(roamingCommissionLine)]
+  const dialogue = text.split(/\r?\n/u).filter(line=>/^\s*@bubble:[^|\n]+\|凯瑟琳\|/u.test(line))
+  return marks.length===1 && marks[0][1].trim()===offer.label &&
+    dialogue.some(line=>line.includes(offer.label)) ? offer : null
+}
+
+export const roamingCommissionProgressLine = /^[ \t]*〔委托(?:见闻[：:]([^〕\r\n]{1,100})|交付)〕[ \t]*$/gmu
+
+export function commissionProgress(input, text, onSite) {
+  if (typeof input!=='string' || typeof text!=='string') return null
+  const clauses = input.split(/[，,。！？!?；;\n]/u).map(part=>part.trim()).filter(Boolean)
+  const affirmative = clauses.filter(part=>!/(?:如果|假如|要是|要不要|打算|以后|下次|改天|暂时不|先不|不想|不用|没有|别去|没去|还没)/u.test(part))
+  if (!affirmative.length || /[?？]/u.test(input)) return null
+  const marks = [...text.matchAll(roamingCommissionProgressLine)]
+  if (marks.length!==1) return null
+  const words = marks[0][1]?.trim()
+  if (words) {
+    if (!onSite || !affirmative.some(part=>/(?:问|打听|查|核对|沿|绕|跟踪|记录|测量|试|观察|听|看|确认|拜访|探|勘|帮|请|找)/u.test(part))) return null
+    const body = text.replace(roamingCommissionProgressLine,'')
+    return body.includes(words) ? {type:'inspect-commission',id:'field',words} : null
+  }
+  return affirmative.some(part=>/^(?:我(?:们)?(?:把|将|来|要|这就|就|正式)?|现在|回来|来|回去|回协会)?[^。]{0,14}(?:交付|提交|交上|交给|交回|递给|上交|汇报|回报|交差|复命|报上|结算)(?:.{0,38})$/u.test(part) &&
+    !/(?:别|不|没|能否|可否|可以吗|能不能|怎么|如何|想知道)/u.test(part)) ? {type:'report-commission'} : null
+}
+
+export function declinesCommission(input) {
+  return /(?:不接(?:这|了|单|委托|任务|份|活|吧|[。！!]|$)|拒绝(?:这|它|委托|任务|[。！!]|$)|(?:还是|决定|我就)?放回(?:这份)?委托|取消(?:这份|当前)?委托)/u.test(input || '')
+}
+
+export function acceptsCommission(input, offer, allowBare = true) {
+  if (!offer || typeof input!=='string') return false
+  const words = input.trim().replace(/[。！!]+$/u,'')
+  if (/[?？]|不接|撤回|取消|如果|要是/u.test(words)) return false
+  const [answer] = words.split(/[。！？；;\n]|[，,]?但(?:是)?/u,1)
+  if (/^(?:好[的啊呀]?|行|可以|没问题|成交)$/u.test(answer)) return allowBare && answer===words
+  const match = answer.match(/^(?:好[的啊呀]?|行|可以|没问题)?[，,\s]*(?:我(?:们)?(?:愿意|来|就|要)?|那就|就)?\s*(?:接下|接了|接|答应|接受)\s*(.*)$/u)
+  if (!match) return false
+  const object = match[1].split(/[，,]/u,1)[0]
+  return !object || object.includes(offer.label) || /^(?:这(?:个|份|单)?(?:委托|任务|差事|活)?|委托|它|吧)$/u.test(object)
+}
+
+export function roamingSpeakers(text) {
+  if (typeof text!=='string') return []
+  return [...new Set([...text.matchAll(/^\s*@bubble:[^|\r\n]+\|([^|\r\n]+)\|/gmu)].map(match=>match[1]))]
+}
 
 export function roamingArrival(text, findPlace) {
   if (typeof text!=='string') return undefined

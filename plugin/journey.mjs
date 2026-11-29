@@ -1,7 +1,7 @@
 import db from './catalog.mjs'
 import starts from './openings.mjs'
 import {coastOpening,roamOpening} from './roaming.mjs'
-import {mapCommissionSites} from './map-commission-sites.mjs'
+import {defaultCommissionLead,mapCommissionSites} from './map-commission-sites.mjs'
 import art from './art.mjs'
 import * as rules from './rules.mjs'
 import { invitations, invitationView, advanceInvitation } from './invitations.mjs'
@@ -65,6 +65,13 @@ const requireThat = (value, msg) => {
 }
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 const label = (key) => people[key]?.label || labels[key]
+const normalizePlace = name=>name?.replace('蒙德城冒险家协会','蒙德冒险家协会')
+const locations = Object.values(places)
+const placeIdsByLabel = new Map()
+const nearbyPlaceLabels = new Map()
+for (const [id,place] of Object.entries(places)) {
+  if (!placeIdsByLabel.has(place.label)) placeIdsByLabel.set(place.label,id)
+}
 export const placeName = id => places[id]?.label
 export const personName = label
 export const localRegion = id => places[id]?.region
@@ -74,15 +81,29 @@ export function narrativeState(s,arrival) {
     arrival.id!==s.place && places[arrival.id] ? {...s, place:arrival.id, scene:null} : s
 }
 export const companionTrust = (s,n) => s.trust[n] ?? people[n]?.ties?.[s.party[0]] ?? 0
-export const findPlace = (name) => Object.keys(places).find((k) => places[k].label === name)
-export function roamingLocations(id, input) {
+export const findPlace = name => placeIdsByLabel.get(normalizePlace(name))
+function nearbyPlaces(id) {
+  const cached = nearbyPlaceLabels.get(id)
+  if (cached) return cached
   const origin = places[id]
   const distance = place => Math.hypot(place.waypoint.x - origin.waypoint.x, place.waypoint.y - origin.waypoint.y)
-  const locations = Object.values(places)
-  const local = locations.filter(place=>place!==origin && place.region===origin.region && place.waypoint && origin.waypoint)
-    .sort((a,b)=>distance(a)-distance(b)).slice(0,8)
-  const mentioned = locations.filter(place=>place.label?.length>=2 && input?.includes(place.label)).slice(0,8)
-  return [...new Set([...mentioned,...local].map(place=>place.label))]
+  const labels = locations.filter(place=>place!==origin && place.region===origin.region && place.waypoint && origin.waypoint)
+    .map(place=>({label:place.label,distance:distance(place)}))
+    .sort((a,b)=>a.distance-b.distance).slice(0,8).map(place=>place.label)
+  const local = [...new Set(labels)]
+  nearbyPlaceLabels.set(id,local)
+  return local
+}
+export function roamingLocations(id, input) {
+  const local = nearbyPlaces(id)
+  const words = normalizePlace(input)
+  if (!words) return local.slice()
+  const mentioned = []
+  for (const {label} of locations) {
+    if (label?.length>=2 && words.includes(label)) mentioned.push(label)
+    if (mentioned.length===8) break
+  }
+  return [...new Set([...mentioned,...local])]
 }
 const card = (id) => labels[rules.CARD_DEFS[id].name] || rules.CARD_DEFS[id].name
 const cardPresentation = id => {
@@ -230,23 +251,23 @@ for (const [id, place] of Object.entries(places)) {
 }
 const investigations = {
   Mondstadt: {
-    lead:'协会收到两份互相矛盾的路报。送货人说下坡的捷径走得通，巡逻队却说风把旧路标吹歪了。',
+    lead:mapCommissionSites.mondstadt.lead,
     tracks:['查看送货车的轮辙','轮辙在积水边断开，后来的车已经绕去高处。应在岔道提醒行人避开下坡。'],
     signpost:['查看被风吹歪的路牌','旧路牌还能辨认，底座却松了。校正箭头后，能看出安全的绕行方向。']
   },
   Liyue: {
-    lead:'行商和脚夫在交接货物时走散了。协会请你查清该在哪儿重新会合。',
+    lead:mapCommissionSites.liyue.lead,
     tracks:['寻找搬货人留下的脚印','脚印汇入有遮雨棚的小路。下次交货可以把会合点挪到棚下。'],
     signpost:['核对石桩上的商路刻记','石桩背后有新刻的标记。原来的停靠点已换到可以避开货车的侧道。']
   },
   Sumeru: {
-    lead:'一份送给巡林员的旧路图少画了一段。有人沿错误的标记把补给送到了另一条路上。',
+    lead:mapCommissionSites.sumeru.lead,
     tracks:['沿补给袋留下的拖痕找路','拖痕通到树根围成的干地。雨后可以把这里设作临时补给点。'],
     signpost:['比对树牌上的巡林记号','两块树牌的标记属于不同日期。按新记号走，才能通到在用的巡护点。']
   }
 }
 const generalInvestigation = {
-  lead:'协会要修订给外地旅人的路图。请到现场确认，哪里适合布置新的路标。',
+  lead:defaultCommissionLead,
   tracks:['沿途核对旅行者的足迹','大多数人沿有遮蔽的小径绕行。可以在岔路口增设一块方向牌。'],
   signpost:['核对岔路的路标','磨损的箭头从正面已经看不清。应把新路标装到岔口前能抬头看到的位置。']
 }
@@ -270,38 +291,74 @@ function commissionOffer(s) {
 }
 export function mapCommissions(s) {
   if (s.battle) return []
-  if (s.commission) return [{id:s.commission,active:true}]
-  return Object.values(mapCommissionSites).filter(({id})=>!s.commissionReports?.[id]).map(({id})=>({id,active:false}))
+  const details = (id, active) => ({
+    id, label:placeName(id), active,
+    lead:active && s.commissionCard ? '核实当地对手的行踪，巡查获胜后领取行动牌。' : active && s.commissionFinding || investigation(id).lead
+  })
+  if (s.commission) return [details(s.commission,true)]
+  return Object.values(mapCommissionSites).filter(({id})=>!s.commissionReports?.[id]).map(({id})=>details(id,false))
+}
+export function roamingCommission(s) {
+  if (s.commission || s.battle) return null
+  return mapCommissions(s).find(({id})=>localRegion(id)===localRegion(s.place)) || null
+}
+export function travelStatus(s) {
+  const id = s.commission
+  return {
+    place:placeName(s.place), region:localRegion(s.place),
+    companions:s.party.slice(1).map(label), companionPortrait:people[s.party[1]]?.portrait, battle:Boolean(s.battle),
+    commission:id ? {label:placeName(id), here:id===s.place,
+      lead:s.commissionCard ? '巡查获胜后领取行动牌。' : investigation(id).lead,
+      clue:!s.commissionCard && (s.commissionFinding || investigation(id)[s.commissionClue]?.[1])} : null
+  }
 }
 export function availableCommission(s) {
   return s.battle ? null : s.commission || commissionOffer(s)
 }
-export function commissionPrompt(s) {
+export function reportedCommission(s,input) {
+  return Object.keys(s.commissionReports || {}).find(id=>places[id] && input.includes(placeName(id)))
+}
+export function commissionPrompt(s, input) {
   if (s.battle) return ''
-  if (s.commission!==s.place) {
-    const receipt = s.commissionReceipt
-    if (receipt?.id!==s.place) return ''
-    const result = receipt.method==='patrol' ? '巡查战斗已获胜。' : '提交的见闻：'+s.fieldNotes[s.place]+'。'
-    return '\n【协会委托已交付】'+result+'已收到「'+card(receipt.reward)+'」。只在玩家提起或结果影响眼前时接着演。'
+  const id = s.commission
+  if (id) {
+    const details = investigation(id)
+    const clue = s.commissionFinding || details[s.commissionClue]?.[1]
+    const label = placeName(id)
+    if (s.commissionCard) return '\n【协会寻牌】地点：'+label+'。正核实当地对手的行踪，战果与报酬以牌桌结算为准。'
+    const location = s.place===id ? '你们已在现场。' : '若仍在别处，接着演当前地点，何时去由玩家决定。'
+    return '\n【登记中的协会见闻委托】目的地：'+label+'。'+details.lead+location+
+      (clue ? ' 已记下的见闻：'+clue+'。' : '')+
+      ' 随玩家采用的办法给出角色回应和可核实的结果。玩家可以问来由、商量报酬、向当地人打听、找替代路线、暂时离开或放回。' +
+      (s.roaming ? ' 玩家已在现场或本轮实际抵达，并实际调查到与委托有关的具体信息时，在正文写出该信息，然后另起一行写〔委托见闻：从正文照录一句已核实的原话〕。'+
+        (clue ? '玩家明确交付这份见闻、接收人确实收下时，另起一行写〔委托交付〕。' : '')+
+        '询问是否可以、推测、回忆和玩家尚未采用的办法都只写正文。用现有人物的舞台气泡演交谈，结算与报酬由系统记录。' : '')
   }
-  if (s.commissionCard) return '\n【协会寻牌】你们已到达约定地点，正核实当地对手的行踪。牌局战果和报酬由舞台判定。'
-  const details = investigation(s.place)
-  const clue = details[s.commissionClue]
-  return '\n【协会见闻委托】'+details.lead+(clue ? '已经查明：'+clue[1] : '')+
-    '从玩家正在查看的物件、地形或交谈对象接戏。可以跟随玩家的办法调查、求助、避开危险或离开。跟进眼前的选择，留出接话余地。登记线索、战果和报酬由舞台实际操作结算。'
+  const receipt = s.commissionReceipt
+  const namedReport = typeof input==='string' && reportedCommission(s,input)
+  if (namedReport && namedReport!==receipt?.id) {
+    const finding = s.fieldNotes?.[namedReport]
+    return finding ? '\n【协会见闻存档】'+placeName(namedReport)+'：'+finding : ''
+  }
+  if (!receipt || receipt.id!==s.place && receipt.deliveredAt!==s.place &&
+    !/委托|交付|回报|报酬|回执|奖励|拿到什么|领到什么/u.test(input || '')) return ''
+  const finding = s.fieldNotes?.[receipt.id]
+  const result = receipt.method==='patrol' ? '巡查战斗已获胜。' : finding ? '提交的见闻：'+finding+'。' : '见闻已登记。'
+  return '\n【协会委托已交付】'+result+'已收到「'+card(receipt.reward)+'」。只在玩家提起或结果影响眼前时接着演。'
 }
 const commissionRewards = {patrol:'minty-rolls',tracks:'lotus-crisp',signpost:'sweet-madame'}
 function finishCommission(s, method) {
   const id = s.commission
-  if (id !== s.place || s.commissionReports?.[id]) return
+  if (!id || s.commissionReports?.[id]) return
   s.commissionReports ||= {}
   s.commissionReports[id] = method
   delete s.commission
   const reward = s.commissionCard || commissionRewards[method==='patrol' ? 'patrol' : s.commissionClue] || 'sweet-madame'
   delete s.commissionClue
+  delete s.commissionFinding
   delete s.commissionCard
   s.bag[reward] = (s.bag[reward] || 0) + 1
-  s.commissionReceipt = {id,method,reward}
+  s.commissionReceipt = {id,method,reward,deliveredAt:s.place}
   note(s, (method === 'patrol' ? '巡查' : '见闻') + '委托完成，获得「' + card(reward) + '」。')
 }
 export function authoredOpening(greeting) {
@@ -525,8 +582,8 @@ function outside(s, a, story, narratedBook, campaignNote) {
       return begin(s,a.id,true,s.battleRules==='training',{id:a.id,choice:saved.choice})
     }
     case 'campaign-start': {
-      const book = startCampaign(a.role,a.id)
-      requireThat(book && !s.campaign, '请选择身份与起始章节。')
+      const book = startCampaign('guide',a.id)
+      requireThat(book && !s.campaign, '请选择起始章节。')
       s.campaign = book
       enterCampaignScene(s)
       return
@@ -610,26 +667,33 @@ function outside(s, a, story, narratedBook, campaignNote) {
       delete s.commission
       delete s.commissionCard
       delete s.commissionClue
+      delete s.commissionFinding
       return note(s, '已放回这份旅行委托。')
     case 'travel-commission':
       requireThat(s.commission && s.commission===a.id, '请选择当前委托的地点。')
       return travel(s,a.id,true,true)
     case 'inspect-commission':
       requireThat(s.commission === s.place && !s.commissionCard, '请先抵达见闻委托现场。')
-      requireThat(['tracks','signpost'].includes(a.id), '请查看现场的途经痕迹或路标。')
+      requireThat(['tracks','signpost'].includes(a.id) ||
+        s.roaming && a.id==='field' && typeof a.words==='string' && a.words.trim().length>0 && a.words.trim().length<=100,
+        '请查看现场的途经痕迹或路标。')
       s.commissionClue = a.id
+      if (a.id==='field') s.commissionFinding = a.words.trim()
+      else delete s.commissionFinding
       return
-    case 'report-commission':
-      requireThat(s.commission === s.place && !s.commissionReports?.[s.place], '请先抵达委托地点。')
+    case 'report-commission': {
+      const id = s.commission
+      requireThat(id && (s.place===id || s.roaming) && !s.commissionReports?.[id], '请先抵达委托地点。')
       requireThat(!s.commissionCard, '请赢下目标地点的野战来完成寻牌。')
       requireThat(s.commissionClue, '请先调查一条现场线索。')
       if (a.words !== undefined) {
         requireThat(typeof a.words === 'string' && a.words.trim().length <= 100, '见闻请控制在 100 字以内。')
       }
       s.fieldNotes ||= {}
-      s.fieldNotes[s.place] = a.words?.trim() || investigation(s.place)[s.commissionClue][1]
-      s.latestFieldNote = s.place
+      s.fieldNotes[id] = a.words?.trim() || s.commissionFinding || investigation(id)[s.commissionClue][1]
+      s.latestFieldNote = id
       return finishCommission(s, 'survey')
+    }
     case 'travel':
       return travel(s, a.id)
     case 'explore':
@@ -688,19 +752,6 @@ function outside(s, a, story, narratedBook, campaignNote) {
       requireThat(['training', 'standard'].includes(a.id), '请选择有效的对局规则。')
       s.battleRules = a.id
       return
-    case 'traveler': {
-      requireThat(Object.hasOwn(people, a.id) && a.id !== s.party[0], '请选择其他角色。')
-      const rest = s.party.slice(1).filter((n) => n !== a.id)
-      if (isTwin(s.party[0]) && !isTwin(a.id)) rest.unshift(s.party[0])
-      s.party = [a.id]
-      delete s.waiting[a.id]
-      for (const n of rest) {
-        if (friendly(s, n) && s.party.length < 4) s.party.push(n)
-        else s.waiting[n] = s.place
-      }
-      if (s.scene?.person === a.id) s.scene = null
-      return note(s, '以' + label(a.id) + '的身份继续旅行。')
-    }
     case 'duel':
       requireThat(nearby(s).includes(a.id), '切磋对象须在场。')
       return begin(s, a.id, true, a.training ?? (s.battleRules === 'training'))
@@ -964,16 +1015,13 @@ export function description(s, story = {}, memories = []) {
   return (
     '当前位置：' +
     places[s.place].label +
-    '。玩家扮演' +
-    label(s.party[0]) +
-    '，其言行由玩家决定。同行：' +
+    '。玩家以自述身份行动，言行由玩家决定。同行：' +
     (s.party
       .slice(1)
       .map((n) => label(n) + '（信赖 ' + hearts(s, n, story) + '/5）')
       .join('、') || '独行') +
     '。当地可遇见：' +
     (residents(s).slice(0, 8).map(label).join('、') || '暂无') +
-    (people[s.party[0]].enemy ? '。当前以魔物身份行动，同阵营魔物可结伴，首领与当地人物可能交战' : '') +
     (s.scene ? '。此地见闻：' + s.scene.scene : '') +
     '。' +
     (s.battle ? '牌局进行中。' : '') +
@@ -1227,6 +1275,7 @@ export function project(s, story = {}, arrival, memories = [], book, threads = [
           }),
           nearby: localResidents.map(person),
           ...deckView(s),
+          commissionFinding:s.commissionFinding,
           commission: commission
             ? {
                 id: commission,

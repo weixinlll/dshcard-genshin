@@ -1,20 +1,20 @@
 # Teyvat Roaming · 提瓦特漫游
 
-[简体中文](README.md) · [Current release v1.21.27](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.27)
+[简体中文](README.md) · [Current release v1.21.35](https://github.com/weixinlll/dshcard-genshin/releases/tag/v1.21.35)
 
 Teyvat Roaming is an unofficial Genshin Impact adventure for the DSH Tavern stage. You arrive in Teyvat as yourself. Follow clues toward major events from the original, explore somewhere else, spend time with local characters, or talk someone into a game of Genius Invokation. Tavern's configured model continues the story, the stage presents it, and confirmed developments can carry into later turns. The play interface and story are in Simplified Chinese.
 
 ![v1.21.21 gameplay back at the Cat's Tail after a match with Diona](docs/images/v12121-stage.webp)
 
-## v1.21.27
+## v1.21.35
 
-The story journal, card table, and journey panels now load their content automatically. They show progress while loading and offer a retry or a return to the stage on failure. The atlas paints its overview first and loads visible map tiles in batches. Resuming a save goes straight to the resume screen.
+The story journal, card table, and journey panels load their content automatically. They show progress while loading and offer a retry or a return to the stage on failure. The atlas paints its overview first, loads visible map tiles in batches, and builds the location list when you open search. Free-roaming turns reuse dialogue data already loaded for settlement, and the full card catalogue is cached after the first visit. Resuming a save goes straight to the resume screen.
 
 The Genshin wordmark stays on screen for the full one-second intro. Choose Start to preview the Stormbearer Coast opening or switch to Klee’s scene at Starfell Lake. The coast scene shows Lumine fishing Paimon out of the sea and later setting out for Mondstadt with her. The Statue of the Seven and Whispering Woods are leads you can follow through dialogue. Your name and background are optional. You can also ask to begin a named act or chapter.
 
-The local build adds Natlan Act VI, the Paralogism interlude, the prelude and ten acts of Song of the Welkin Moon, and the Snezhnaya story through Chapter VII Act VI. The stage can use matching CGs when their characters, location, and depicted actions appear in the scene.
+The story covers Natlan Act VI, the Paralogism interlude, the prelude and ten acts of Song of the Welkin Moon, and Snezhnaya through Chapter VII Act VI. The stage can use matching illustrations when their characters, location, and depicted actions appear in the scene.
 
-Open the travel map and select a commission marker to accept a job on the stage. You can investigate through dialogue, hand in a finding, or patrol using the card battle rules. Match setup and the board fill the stage.
+Select a commission marker on the travel map to draft a line of stage dialogue, or ask Katheryne directly about available work. Use free-form dialogue to ask for details, accept a job, investigate on site, and report back. You can also ask about the reward afterward. Match setup and the board fill the stage, and you can bring the result back into the conversation.
 
 ## Project design
 
@@ -101,7 +101,7 @@ An unmodified DSH Tavern 3.4.0 test environment used compatibility pages and pas
 
 ## Install and try it
 
-1. Download `teyvat-roaming-v1.21.27.dshcard` and import it in the DSH Tavern character library. To keep existing saves, select the original card and use **Update** with that same file. [Full download](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.27/teyvat-roaming-v1.21.27.dshcard)
+1. Download `teyvat-roaming-v1.21.35.dshcard` and import it in the DSH Tavern character library. To keep existing saves, select the original card and use **Update** with that same file. [Full download](https://github.com/weixinlll/dshcard-genshin/releases/download/v1.21.35/teyvat-roaming-v1.21.35.dshcard)
 2. Start a new game or resume from play history. Open the stage, choose **启程**, select an opening, then choose **开始旅程**. In ordinary chat, press `F12` or use the stage button to return.
 3. At the end of an exchange, use **自由输入** and press Enter to send your action. Free-form dialogue uses your configured Tavern model. Live speech uses the host's speech service.
 
